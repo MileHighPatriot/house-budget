@@ -1,0 +1,193 @@
+import { useState } from 'react';
+import type { ChartConfiguration } from 'chart.js';
+import { addMonths, diffDays, fmtAsOf, fmtDay, fmtMonthShort, fmtWeekday, monthEnd, monthKey } from '../lib/dates';
+import { firstShortfall, forecast, monthSummary, type ForecastDay } from '../lib/forecast';
+import { fmt, fmtWhole } from '../lib/money';
+import { BalanceChart, isBigBillDay } from '../ui/BalanceChart';
+import { Estimate, GoalBars, SeedCaption } from '../ui/bits';
+import { alpha, ChartBox, type Colors } from '../ui/Chart';
+import { CategoryDonut } from '../ui/CategoryDonut';
+import { useApp } from '../ui/ctx';
+import { typicalSlices } from './GoingOut';
+
+function DayDetail({ day, estimate }: { day: ForecastDay; estimate: boolean }) {
+  return (
+    <div className="day-detail" data-testid="day-detail" data-date={day.date}>
+      <div className="row between">
+        <strong>{fmtWeekday(day.date)}</strong>
+        <span className={`amount${day.shortfall ? ' neg' : ''}`}>{fmt(day.balanceCents)}</span>
+      </div>
+      <table className="data">
+        <tbody>
+          {day.ins.map((x, i) => (
+            <tr key={`i${i}`}>
+              <td>In: {x.label} {x.planned && <Estimate />}</td>
+              <td className="n pos">+{fmt(x.cents)}</td>
+            </tr>
+          ))}
+          {day.outs.map((x, i) => (
+            <tr key={`o${i}`}>
+              <td>Out: {x.label}{x.carried ? ` (was due ${fmtDay(x.dueDate)})` : ''}</td>
+              <td className="n">-{fmt(x.cents)}</td>
+            </tr>
+          ))}
+          {day.everydayCents > 0 && (
+            <tr>
+              <td>Out: everyday spending {estimate && <Estimate />}</td>
+              <td className="n">-{fmt(day.everydayCents)}</td>
+            </tr>
+          )}
+          {day.ins.length + day.outs.length === 0 && day.everydayCents === 0 && (
+            <tr><td colSpan={2}>Nothing in or out.</td></tr>
+          )}
+        </tbody>
+      </table>
+      {day.shortfall && <p className="caption">Shortfall: {fmt(day.gapCents)} below the cushion.</p>}
+    </div>
+  );
+}
+
+function BalanceCard() {
+  const { data, today } = useApp();
+  const days = forecast(data, today);
+  const short = firstShortfall(days, data.settings.cushionCents);
+  const [picked, setPicked] = useState<string | null>(null);
+  const day = days.find((d) => d.date === (picked ?? short?.date ?? days[0].date)) ?? days[0];
+  const low = days.reduce((a, b) => (b.balanceCents < a.balanceCents ? b : a));
+  const end = days[days.length - 1];
+  const shortDays = days.filter((d) => d.shortfall).length;
+  const account = data.accounts[0];
+  return (
+    <section className="card wide" data-testid="balance-chart">
+      <h2>Projected {account.nickname} balance, {data.settings.horizonDays} days</h2>
+      <div className="legend">
+        <span><i className="dot" style={{ background: 'var(--s1)', height: 3 }} />Balance</span>
+        <span><i className="dot" style={{ background: 'var(--critical)', borderRadius: 5 }} />Shortfall day</span>
+        <span><i className="dot" style={{ background: 'var(--s3)', clipPath: 'polygon(50% 0, 100% 100%, 0 100%)', borderRadius: 0 }} />Payday</span>
+        <span><i className="dot" style={{ background: 'var(--s2)', borderRadius: 0 }} />Big bill ({fmtWhole(50000)}+)</span>
+      </div>
+      <BalanceChart
+        days={days} startCents={account.balanceCents} cushionCents={data.settings.cushionCents}
+        onPick={(i) => setPicked(days[i]?.date ?? null)}
+      />
+      <p className="caption">Tap the chart to see a day’s ins and outs.</p>
+      <DayDetail day={day} estimate={data.settings.everydayStatus === 'estimate'} />
+      <p className="caption" data-testid="balance-summary">
+        Starts at {fmt(account.balanceCents)} as of {fmtAsOf(account.balanceAsOf)}.{' '}
+        {short
+          ? `First shortfall ${fmtDay(short.date)}: short by ${fmt(short.gapCents)}, ${short.outlook}. ${shortDays} of ${days.length} days are below the cushion.`
+          : 'No shortfall days.'}{' '}
+        Lowest {fmt(low.balanceCents)} on {fmtDay(low.date)}. Ends at {fmt(end.balanceCents)} on {fmtDay(end.date)}.{' '}
+        {data.settings.includeEveryday
+          ? `Includes everyday spending of ${fmt(data.settings.everydayDailyCents)} a day${data.settings.everydayStatus === 'estimate' ? ' (estimate)' : ''}.`
+          : 'Everyday spending is not included.'}{' '}
+        Pay amounts are planning estimates until marked landed.
+      </p>
+      <details>
+        <summary>Every day as a table</summary>
+        <div className="scroll-y">
+          <table className="data" data-testid="balance-table">
+            <thead><tr><th>Day</th><th className="n">In</th><th className="n">Out</th><th className="n">Balance</th><th>Marks</th></tr></thead>
+            <tbody>
+              <tr data-date="start" data-cents={account.balanceCents}>
+                <td>{fmtDay(days[0].date)} start</td>
+                <td className="n" />
+                <td className="n" />
+                <td className="n">{fmt(account.balanceCents)}</td>
+                <td>as of balance</td>
+              </tr>
+              {days.map((d) => (
+                <tr key={d.date} data-date={d.date} data-cents={d.balanceCents} data-shortfall={d.shortfall}>
+                  <td>{fmtDay(d.date)}</td>
+                  <td className="n">{d.ins.length ? fmt(d.ins.reduce((s, x) => s + x.cents, 0)) : ''}</td>
+                  <td className="n">{fmt(d.outs.reduce((s, x) => s + x.cents, 0) + d.everydayCents)}</td>
+                  <td className={`n${d.shortfall ? ' neg' : ''}`}>{fmt(d.balanceCents)}</td>
+                  <td>{[d.shortfall && 'short', d.ins.length > 0 && 'payday', isBigBillDay(d) && 'big bill'].filter(Boolean).join(', ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+  );
+}
+
+function InOutCard() {
+  const { data, today } = useApp();
+  // Three months, starting with this one unless it is nearly over.
+  const current = monthKey(today);
+  const first = diffDays(monthEnd(current), today) < 7 ? addMonths(current, 1) : current;
+  const months = [0, 1, 2].map((n) => monthSummary(data, addMonths(first, n), today));
+  const rows = [
+    { key: 'typical', label: 'Typical month', inCents: data.snapshot.incomeCents, outCents: data.snapshot.outgoCents, projected: false },
+    ...months.map((m) => ({ key: m.month, label: fmtMonthShort(m.month), inCents: m.inCents, outCents: m.outCents, projected: m.projected })),
+  ];
+  const build = (c: Colors): ChartConfiguration => ({
+    type: 'bar',
+    data: {
+      labels: rows.map((r) => (r.projected ? [r.label, 'projected'] : r.label)),
+      datasets: [
+        { label: 'In', data: rows.map((r) => r.inCents / 100), borderRadius: 4, backgroundColor: rows.map((r) => (r.projected ? alpha(c.s1, 0.5) : c.s1)) },
+        { label: 'Out', data: rows.map((r) => r.outCents / 100), borderRadius: 4, backgroundColor: rows.map((r) => (r.projected ? alpha(c.s2, 0.5) : c.s2)) },
+      ],
+    },
+    options: {
+      scales: {
+        x: { grid: { display: false }, border: { color: c.axis }, ticks: { color: c['text-2'], maxRotation: 0 } },
+        y: {
+          beginAtZero: true, border: { display: false }, grid: { color: c.grid },
+          ticks: { color: c['text-2'], maxTicksLimit: 6, callback: (v) => fmtWhole(Number(v) * 100) },
+        },
+      },
+      plugins: { tooltip: { callbacks: { label: (item) => `${item.dataset.label}: ${fmt(Math.round(Number(item.parsed.y) * 100))}` } } },
+    },
+  });
+  return (
+    <section className="card" data-testid="inout-chart">
+      <h2>Monthly in vs out</h2>
+      <div className="legend">
+        <span><i className="dot" style={{ background: 'var(--s1)' }} />In</span>
+        <span><i className="dot" style={{ background: 'var(--s2)' }} />Out</span>
+        <span>Lighter bars are projected</span>
+      </div>
+      <ChartBox build={build} deps={[JSON.stringify(rows)]} height={240} label="Monthly money in versus money out" />
+      <table className="data">
+        <thead><tr><th>Month</th><th className="n">In</th><th className="n">Out</th><th className="n">Net</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.key} data-month={r.key} data-in={r.inCents} data-out={r.outCents}>
+              <td>{r.label}{r.projected && <> <span className="badge badge-estimate">projected</span></>}</td>
+              <td className="n">{fmt(r.inCents)}</td>
+              <td className="n">{fmt(r.outCents)}</td>
+              <td className={`n ${r.inCents - r.outCents < 0 ? 'neg' : 'pos'}`}>{fmt(r.inCents - r.outCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <SeedCaption>
+        Typical month is the reference snapshot. Projected months use planned pay, bills in the forecast and
+        {data.settings.includeEveryday ? ' the everyday allowance.' : ' no everyday allowance.'}
+      </SeedCaption>
+    </section>
+  );
+}
+
+export function Charts() {
+  const { data } = useApp();
+  return (
+    <div className="grid two">
+      <BalanceCard />
+      <InOutCard />
+      <section className="card">
+        <h2>Spending by category, typical month</h2>
+        <CategoryDonut slices={typicalSlices(data)} testId="donut-typical" />
+        <SeedCaption />
+      </section>
+      <section className="card wide">
+        <h2>Goal progress</h2>
+        <GoalBars />
+      </section>
+    </div>
+  );
+}

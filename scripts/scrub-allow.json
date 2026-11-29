@@ -1,0 +1,12 @@
+{
+  "digits": [
+    { "value": "0123456789", "reason": "The ten digits in order: the alphabet strings that libraries use for hex and base64. Not a number." }
+  ],
+  "digitFiles": [
+    { "path": "tests/fixtures/bank-debit-credit.csv", "reason": "Made-up bank export. Its fake identifier columns and digit runs are what the stripping and masking tests strip." },
+    { "path": "tests/fixtures/bank-signed.csv", "reason": "Made-up bank export, same purpose." },
+    { "path": "tests/fixtures/bank-december.csv", "reason": "Made-up bank export, same purpose." },
+    { "path": "tests/csv.test.ts", "reason": "Asserts that made-up long digit runs are masked." },
+    { "path": "tests/scrub.test.ts", "reason": "Tests of this scanner: made-up digit runs it must catch." }
+  ]
+}

@@ -1,0 +1,186 @@
+// Day-by-day projected account balance, the first shortfall, and the
+// monthly in vs out totals.
+
+import { transferIds } from './categories';
+import { addDays, fmtDay, maxDate, monthEnd, monthStart } from './dates';
+import { fmt } from './money';
+import { allPay, countsInForecast, occurrences } from './schedule';
+import type { AppData, ISODate } from './types';
+
+export interface DayIn { label: string; cents: number; planned: boolean }
+export interface DayOut {
+  label: string;
+  cents: number;
+  dueDate: ISODate;
+  obligationId: string;
+  lateDate?: ISODate;
+  lateFeeCents?: number;
+  /** Was due before the balance's as-of date and is still unpaid. */
+  carried: boolean;
+}
+export interface ForecastDay {
+  date: ISODate;
+  balanceCents: number;
+  ins: DayIn[];
+  outs: DayOut[];
+  everydayCents: number;
+  shortfall: boolean;
+  gapCents: number;
+}
+
+export const asOfDate = (data: AppData): ISODate => data.accounts[0].balanceAsOf.slice(0, 10);
+export const horizonEnd = (data: AppData, todayDate: ISODate): ISODate =>
+  addDays(maxDate(asOfDate(data), todayDate), data.settings.horizonDays);
+
+/**
+ * Starts from the balance on its as-of date and walks to the horizon.
+ * - Pay is added on its land date (actual if landed, planned otherwise). Pay
+ *   landing on or before the as-of date is already in the balance.
+ * - Included, unpaid bills are subtracted on their due date. Bills due on the
+ *   as-of date are subtracted that day. Unpaid bills from before the as-of
+ *   date (marked "still owed") are also subtracted that first day.
+ * - Everyday spending, if on, comes out each day after the as-of date.
+ */
+export function forecast(data: AppData, todayDate: ISODate): ForecastDay[] {
+  const start = asOfDate(data);
+  const end = horizonEnd(data, todayDate);
+  const { cushionCents, includeEveryday, everydayDailyCents } = data.settings;
+
+  const outsByDay = new Map<ISODate, DayOut[]>();
+  for (const occ of occurrences(data, addDays(start, -800), end)) {
+    if (!countsInForecast(occ) || occ.remainingCents === 0) continue;
+    const day = occ.dueDate < start ? start : occ.dueDate;
+    const list = outsByDay.get(day) ?? [];
+    list.push({
+      label: occ.partlyPaidCents ? `${occ.name} (rest)` : occ.name,
+      cents: occ.remainingCents,
+      dueDate: occ.dueDate,
+      obligationId: occ.obligationId,
+      lateDate: occ.lateDate,
+      lateFeeCents: occ.lateFeeCents,
+      carried: occ.dueDate < start,
+    });
+    outsByDay.set(day, list);
+  }
+
+  const insByDay = new Map<ISODate, DayIn[]>();
+  for (const pay of allPay(data, addDays(start, 1), end, true)) {
+    if (pay.status === 'skipped') continue;
+    const list = insByDay.get(pay.landDate) ?? [];
+    list.push({ label: pay.label, cents: pay.cents, planned: pay.status !== 'landed' });
+    insByDay.set(pay.landDate, list);
+  }
+
+  const days: ForecastDay[] = [];
+  let balance = data.accounts[0].balanceCents;
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const ins = insByDay.get(d) ?? [];
+    const outs = outsByDay.get(d) ?? [];
+    const everydayCents = includeEveryday && d > start ? everydayDailyCents : 0;
+    balance += ins.reduce((s, x) => s + x.cents, 0);
+    balance -= outs.reduce((s, x) => s + x.cents, 0);
+    balance -= everydayCents;
+    const shortfall = balance < cushionCents;
+    days.push({
+      date: d, balanceCents: balance, ins, outs, everydayCents,
+      shortfall, gapCents: shortfall ? cushionCents - balance : 0,
+    });
+  }
+  return days;
+}
+
+export interface Shortfall {
+  date: ISODate;
+  gapCents: number;
+  causes: DayOut[];
+  /** First later day back at or above the cushion. */
+  coveredBy?: ISODate;
+  /** The causing bill's late date and fee, when it has one. */
+  late?: { date: ISODate; feeCents: number; coveredInTime: boolean };
+  /** "covered by Dec 2, before the Dec 8 late fee" */
+  outlook: string;
+}
+
+export function firstShortfall(days: ForecastDay[], cushionCents: number): Shortfall | null {
+  const i = days.findIndex((d) => d.shortfall);
+  if (i < 0) return null;
+  const day = days[i];
+  const covered = days.slice(i + 1).find((d) => d.balanceCents >= cushionCents);
+  const lateCause = day.outs
+    .filter((o) => o.lateDate && o.lateFeeCents && o.lateDate >= day.date)
+    .sort((a, b) => a.lateDate!.localeCompare(b.lateDate!))[0];
+  const late = lateCause
+    ? {
+        date: lateCause.lateDate!,
+        feeCents: lateCause.lateFeeCents!,
+        coveredInTime: !!covered && covered.date <= lateCause.lateDate!,
+      }
+    : undefined;
+  let outlook: string;
+  if (late) {
+    outlook = late.coveredInTime
+      ? `covered by ${fmtDay(covered!.date)}, before the ${fmtDay(late.date)} late fee`
+      : `still short on ${fmtDay(late.date)}, ${fmt(late.feeCents)} late fee likely`;
+  } else {
+    outlook = covered ? `covered by ${fmtDay(covered.date)}` : 'not covered within the forecast';
+  }
+  return { date: day.date, gapCents: day.gapCents, causes: day.outs, coveredBy: covered?.date, late, outlook };
+}
+
+export interface MonthSummary {
+  month: string;
+  inCents: number;
+  outCents: number;
+  /** The current month and later are projections. */
+  projected: boolean;
+  payCents: number;
+  extraIncomeCents: number;
+  billsCents: number;
+  spendingCents: number;
+  allowanceCents: number;
+}
+
+/**
+ * In = pay by land date (actual if landed, planned otherwise) plus extra income
+ * entries. Out = included bills due that month, plus quick-add spending up to
+ * today and the everyday allowance for the days after today.
+ */
+export function monthSummary(data: AppData, month: string, todayDate: ISODate): MonthSummary {
+  const from = monthStart(month);
+  const to = monthEnd(month);
+  // A payday matched to imported rows counts through those rows (below), not here.
+  const payCents = allPay(data, from, to, true)
+    .filter((p) => p.matchedRows === 0 || p.keepManual)
+    .reduce((s, p) => s + p.cents, 0);
+  // Rows linked to a payday whose hand-entered actual is kept do not count again.
+  const kept = new Set(data.matches.filter((m) => m.keepManual).map((m) => m.rowId));
+  // transfers are money moving between our own accounts: neither income nor spending
+  const transfers = transferIds(data);
+  const inMonth = data.transactions.filter(
+    (t) => t.date >= from && t.date <= to && !(t.categoryId && transfers.has(t.categoryId)) && !kept.has(t.id),
+  );
+  const extraIncomeCents = inMonth.filter((t) => t.amountCents > 0).reduce((s, t) => s + t.amountCents, 0);
+  const spendingCents = inMonth
+    .filter((t) => t.amountCents < 0 && t.date <= todayDate)
+    .reduce((s, t) => s - t.amountCents, 0);
+  let billsCents = 0;
+  for (const occ of occurrences(data, from, to)) {
+    if (!occ.included) continue;
+    // A matched bill counts through its imported rows; only what is still owed counts here.
+    if (occ.matchedRowIds.length > 0) billsCents += occ.remainingCents;
+    else if (occ.status === 'unpaid') billsCents += occ.amountCents;
+    else if (occ.status === 'paid') billsCents += occ.paidCents ?? occ.amountCents;
+  }
+  let allowanceCents = 0;
+  if (data.settings.includeEveryday) {
+    const first = maxDate(from, addDays(todayDate, 1));
+    for (let d = first; d <= to; d = addDays(d, 1)) allowanceCents += data.settings.everydayDailyCents;
+  }
+  return {
+    month,
+    inCents: payCents + extraIncomeCents,
+    outCents: billsCents + spendingCents + allowanceCents,
+    projected: to >= todayDate,
+    payCents, extraIncomeCents, billsCents, spendingCents, allowanceCents,
+  };
+}

@@ -1,0 +1,162 @@
+import { addDays, fmtAsOf, fmtDay, fmtFull, fmtWeekday } from '../lib/dates';
+import { firstShortfall, forecast } from '../lib/forecast';
+import { fmt, fmtSigned } from '../lib/money';
+import { occurrences } from '../lib/schedule';
+import { BalanceChart } from '../ui/BalanceChart';
+import { BillRow, Estimate, GoalBars, SeedCaption } from '../ui/bits';
+import { useApp } from '../ui/ctx';
+import { NeedsMatching } from '../ui/MatchSheets';
+import { LastSynced } from '../ui/SyncCards';
+import { balanceSpec, nextPaydays } from '../ui/forms';
+
+export function ShortfallCard() {
+  const { data, today } = useApp();
+  const days = forecast(data, today);
+  const short = firstShortfall(days, data.settings.cushionCents);
+  const account = data.accounts[0];
+  const basis = (
+    <p className="caption">
+      From the {account.nickname} balance as of {fmtAsOf(account.balanceAsOf)}.{' '}
+      {data.settings.includeEveryday ? (
+        <>
+          Includes everyday spending of {fmt(data.settings.everydayDailyCents)} a day{' '}
+          {data.settings.everydayStatus === 'estimate' && <Estimate />}
+        </>
+      ) : (
+        'Everyday spending is not included.'
+      )}
+    </p>
+  );
+  if (!short) {
+    return (
+      <section className="card tight ok" data-testid="shortfall-card">
+        <div className="label">No shortfall in the forecast</div>
+        <div className="mid">Covered through {fmtFull(days[days.length - 1].date)}</div>
+        {basis}
+      </section>
+    );
+  }
+  const causes = short.causes.map((c) => `${c.label} (${fmt(c.cents)})`).join(', ');
+  return (
+    <section className="card tight alert" data-testid="shortfall-card" data-date={short.date} data-gap={short.gapCents}>
+      <div className="label">First shortfall: {fmtWeekday(short.date)}</div>
+      <div className="mid">Short by {fmt(short.gapCents)}</div>
+      <p className="sub" style={{ color: 'var(--text)' }}>
+        {causes ? `Caused by ${causes}.` : 'Caused by everyday spending.'}{' '}
+        <strong>{short.outlook[0].toUpperCase() + short.outlook.slice(1)}.</strong>
+      </p>
+      {basis}
+    </section>
+  );
+}
+
+export function Home() {
+  const ctx = useApp();
+  const { data, today } = ctx;
+  const account = data.accounts[0];
+  const days = forecast(data, today);
+  const low = days.reduce((a, b) => (b.balanceCents < a.balanceCents ? b : a));
+  const end = days[days.length - 1];
+  const bills = occurrences(data, addDays(today, -800), addDays(today, 60))
+    .filter((o) => o.included && o.status === 'unpaid')
+    .slice(0, 5);
+  const snap = data.snapshot;
+  return (
+    <div className="grid two">
+      <div className="stack">
+        <section className="card tight" data-testid="balance-card">
+          <div className="row between">
+            <div className="grow">
+              <div className="label">{account.nickname}</div>
+              <div className={`big num${account.balanceCents < 0 ? ' neg' : ''}`} data-testid="balance">
+                {fmt(account.balanceCents)}
+              </div>
+            </div>
+            <button type="button" className="btn" onClick={() => ctx.openForm(balanceSpec(ctx))}>
+              Update balance
+            </button>
+          </div>
+          <div className="sub">as of {fmtAsOf(account.balanceAsOf)}</div>
+          <LastSynced />
+        </section>
+
+        <ShortfallCard />
+
+        <section className="card tight" data-testid="next-pay">
+          <h2>Next paychecks</h2>
+          <ul className="list">
+            {nextPaydays(data, today).map((p) => (
+              <li key={p.owner} className="row between" data-owner={p.owner}>
+                <div className="grow">
+                  <div className="item-name">{p.owner}</div>
+                  <div className="sub">
+                    {p.landDate
+                      ? `${fmtWeekday(p.landDate)}${p.datedDate !== p.landDate ? ` (dated ${fmtDay(p.datedDate!)})` : ''}${p.parts > 1 ? ' · check + tips' : ''}`
+                      : 'None expected'}
+                  </div>
+                </div>
+                {p.landDate && (
+                  <div className="right">
+                    <div className="amount">{fmt(p.cents)}</div>
+                    {p.estimate && <Estimate />}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <div className="stack">
+        <NeedsMatching />
+        <section className="card">
+          <div className="card-head">
+            <h2>Next 5 bills</h2>
+            <button type="button" className="btn ghost" onClick={() => ctx.go('due')}>All bills</button>
+          </div>
+          <ul className="list" data-testid="next-bills">
+            {bills.map((o) => <BillRow key={o.obligationId + o.dueDate} occ={o} />)}
+            {bills.length === 0 && <li className="sub">Nothing unpaid in the next 60 days.</li>}
+          </ul>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Next {data.settings.horizonDays} days</h2>
+            <button type="button" className="btn ghost" onClick={() => ctx.go('charts')}>Charts</button>
+          </div>
+          <BalanceChart days={days} startCents={account.balanceCents} cushionCents={data.settings.cushionCents} mini />
+          <p className="caption">
+            Projected balance. Lowest {fmt(low.balanceCents)} on {fmtDay(low.date)}; {fmt(end.balanceCents)} on{' '}
+            {fmtDay(end.date)}. Starts from {fmt(account.balanceCents)} as of {fmtAsOf(account.balanceAsOf)}.
+          </p>
+        </section>
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Goals</h2>
+          <button type="button" className="btn ghost" onClick={() => ctx.go('goals')}>Goals</button>
+        </div>
+        <GoalBars />
+      </section>
+
+      <section className="card" data-testid="snapshot-card">
+        <h2>Typical month</h2>
+        <ul className="list">
+          <li className="row between"><span>In</span><span className="amount">{fmt(snap.incomeCents)}</span></li>
+          <li className="row between"><span>Out</span><span className="amount">{fmt(snap.outgoCents)}</span></li>
+          <li className="row between">
+            <span className="strong">Net</span>
+            <span className={`amount ${snap.netCents < 0 ? 'neg' : 'pos'}`}>{fmtSigned(snap.netCents)}</span>
+          </li>
+          <li className="row between">
+            <span className="sub grow">Net {snap.altNote}</span>
+            <span className={`amount ${snap.altNetCents < 0 ? 'neg' : 'pos'}`}>{fmtSigned(snap.altNetCents)}</span>
+          </li>
+        </ul>
+        <SeedCaption />
+      </section>
+    </div>
+  );
+}

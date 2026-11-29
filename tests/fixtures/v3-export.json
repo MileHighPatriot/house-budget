@@ -1,0 +1,1368 @@
+{
+  "app": "house-budget",
+  "schemaVersion": 6,
+  "exportedAt": "2026-11-29T16:00:00.000Z",
+  "deviceId": "xblxilnmakkrem",
+  "deviceName": "",
+  "data": {
+    "schemaVersion": 6,
+    "seedLabel": "as of Nov 28, 2026, from the starter sheet",
+    "accounts": [
+      {
+        "id": "seedaacv",
+        "nickname": "Home Account",
+        "balanceCents": 41235,
+        "balanceAsOf": "2026-11-28T22:47",
+        "note": "Joint. Net of pending card holds. Includes the $380.00 (Nov 27) and $320.00 (Nov 28) club deposits.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      }
+    ],
+    "streams": [
+      {
+        "id": "seedaabp",
+        "owner": "Sam",
+        "label": "Sam paycheck",
+        "cadence": "biweekly",
+        "anchorDate": "2026-11-20",
+        "landOffsetDays": 2,
+        "plannedCents": 215000,
+        "amountStatus": "estimate",
+        "includeInForecast": true,
+        "startDate": "2026-11-28",
+        "note": "Average of the last four checks (about $4,658.33 a month at 26 checks a year). Range seen: $1,900.00 to $2,400.00. Usually lands the Wednesday before the dated Friday.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq",
+        "owner": "Alex",
+        "label": "Alex club check",
+        "cadence": "weekly",
+        "anchorDate": "2026-11-27",
+        "landOffsetDays": 0,
+        "plannedCents": 31000,
+        "amountStatus": "estimate",
+        "includeInForecast": true,
+        "startDate": "2026-11-28",
+        "role": "lounge-check",
+        "note": "Paid Fridays for the Fri to Thu period that ended the day before. About $1,343.33 a month.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabr",
+        "owner": "Alex",
+        "label": "Alex club cash tips",
+        "cadence": "weekly",
+        "anchorDate": "2026-11-27",
+        "landOffsetDays": 0,
+        "plannedCents": 23500,
+        "amountStatus": "estimate",
+        "includeInForecast": true,
+        "startDate": "2026-11-28",
+        "role": "lounge-tips",
+        "note": "Planned on Fridays with the check. About $1,018.33 a month.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      }
+    ],
+    "payOverrides": [
+      {
+        "id": "seedaabp.2026-10-09",
+        "streamId": "seedaabp",
+        "datedDate": "2026-10-09",
+        "status": "landed",
+        "actualCents": 240000,
+        "actualLandDate": "2026-10-07",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabp.2026-10-23",
+        "streamId": "seedaabp",
+        "datedDate": "2026-10-23",
+        "status": "landed",
+        "actualCents": 190000,
+        "actualLandDate": "2026-10-24",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabp.2026-11-06",
+        "streamId": "seedaabp",
+        "datedDate": "2026-11-06",
+        "status": "landed",
+        "actualCents": 230000,
+        "actualLandDate": "2026-11-04",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabp.2026-11-20",
+        "streamId": "seedaabp",
+        "datedDate": "2026-11-20",
+        "status": "landed",
+        "actualCents": 200000,
+        "actualLandDate": "2026-11-19",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq.2026-10-16",
+        "streamId": "seedaabq",
+        "datedDate": "2026-10-16",
+        "status": "landed",
+        "actualCents": 25000,
+        "actualLandDate": "2026-10-16",
+        "note": "Check and tips combined for the week; split unknown.",
+        "combined": true,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq.2026-10-23",
+        "streamId": "seedaabq",
+        "datedDate": "2026-10-23",
+        "status": "landed",
+        "actualCents": 40000,
+        "actualLandDate": "2026-10-23",
+        "note": "Check and tips combined for the week; split unknown.",
+        "combined": true,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq.2026-10-30",
+        "streamId": "seedaabq",
+        "datedDate": "2026-10-30",
+        "status": "landed",
+        "actualCents": 52000,
+        "actualLandDate": "2026-10-30",
+        "note": "Check and tips combined for the week; split unknown.",
+        "combined": true,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq.2026-11-06",
+        "streamId": "seedaabq",
+        "datedDate": "2026-11-06",
+        "status": "landed",
+        "actualCents": 90000,
+        "actualLandDate": "2026-11-06",
+        "note": "Check and tips combined for the week; split unknown.",
+        "combined": true,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq.2026-11-13",
+        "streamId": "seedaabq",
+        "datedDate": "2026-11-13",
+        "status": "landed",
+        "actualCents": 64000,
+        "actualLandDate": "2026-11-13",
+        "note": "Check and tips combined for the week; split unknown.",
+        "combined": true,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq.2026-11-20",
+        "streamId": "seedaabq",
+        "datedDate": "2026-11-20",
+        "status": "landed",
+        "actualCents": 56000,
+        "actualLandDate": "2026-11-20",
+        "note": "Check and tips combined for the week; split unknown.",
+        "combined": true,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabq.2026-11-27",
+        "streamId": "seedaabq",
+        "datedDate": "2026-11-27",
+        "status": "landed",
+        "actualCents": 70000,
+        "actualLandDate": "2026-11-27",
+        "note": "So far: $380.00 check Nov 27 + $320.00 deposit Nov 28. Week still open. Check and tips combined.",
+        "combined": true,
+        "openWeek": true,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      }
+    ],
+    "obligations": [
+      {
+        "id": "seedaaaa",
+        "name": "Rent, Maple Court",
+        "kind": "bill",
+        "amountCents": 150000,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "lateAfterDay": 8,
+        "lateFeeCents": 7500,
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Includes parking. Paid from Sam’s check. The Oct and Nov posts were $1,580.40 and $1,574.10, about $75 over base, likely late fees.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaab",
+        "name": "Northwind auto loan",
+        "kind": "loan",
+        "amountCents": 41025,
+        "amountStatus": "estimate",
+        "schedule": {
+          "type": "monthly",
+          "day": 14
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Last actual; next amount unknown. November drafted early, on the 8th.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaac",
+        "name": "Phone plan (Sam)",
+        "kind": "bill",
+        "amountCents": 18040,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaad",
+        "name": "After-school club",
+        "kind": "bill",
+        "amountCents": 24000,
+        "amountStatus": "estimate",
+        "confirmNote": "Date is a placeholder: it posts on school days, not a fixed day.",
+        "schedule": {
+          "type": "monthly",
+          "day": 22
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Posts as Pine Ridge School. About $30 a school day; a full school month could be about $600.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaae",
+        "name": "Studio Pro",
+        "kind": "subscription",
+        "amountCents": 9000,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 5
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaaf",
+        "name": "Shield Insurance",
+        "kind": "bill",
+        "amountCents": 13215,
+        "amountStatus": "confirmed",
+        "confirmNote": "Confirm how often this bills.",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaag",
+        "name": "Fiber Internet",
+        "kind": "bill",
+        "amountCents": 9530,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaah",
+        "name": "Chirp Premium",
+        "kind": "subscription",
+        "amountCents": 6000,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 12
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaai",
+        "name": "Stream TV",
+        "kind": "subscription",
+        "amountCents": 7250,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 30
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaaj",
+        "name": "Orchid card",
+        "kind": "card",
+        "amountCents": 2500,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "twice-monthly",
+          "days": [
+            13,
+            28
+          ]
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "$25.00 on the 13th and $25.00 on the 28th ($50 a month).",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaak",
+        "name": "Summit card",
+        "kind": "card",
+        "amountCents": 3500,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 6
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaal",
+        "name": "Tune Family",
+        "kind": "subscription",
+        "amountCents": 1875,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 14
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaam",
+        "name": "Volt Connect",
+        "kind": "subscription",
+        "amountCents": 1240,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 20
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaan",
+        "name": "Parcel Plus",
+        "kind": "subscription",
+        "amountCents": 820,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 6
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaao",
+        "name": "Cloud Alex",
+        "kind": "subscription",
+        "amountCents": 149,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 19
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaap",
+        "name": "Cloud Sam",
+        "kind": "subscription",
+        "amountCents": 349,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 20
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaaq",
+        "name": "Ink Refresh",
+        "kind": "subscription",
+        "amountCents": 510,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 25
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaar",
+        "name": "Drive One",
+        "kind": "subscription",
+        "amountCents": 149,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 17
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaas",
+        "name": "Bookshelf",
+        "kind": "subscription",
+        "amountCents": 125,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 19
+        },
+        "amountChanges": [
+          {
+            "from": "2026-12-19",
+            "amountCents": 949,
+            "amountStatus": "estimate",
+            "confirmNote": "Confirm the with-tax amount."
+          }
+        ],
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Promo price until Dec 19, 2026; then about $9.49 plus tax.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaat",
+        "name": "Volt Payment",
+        "kind": "loan",
+        "amountCents": 48000,
+        "amountStatus": "confirm",
+        "confirmNote": "Not seen on the Home Account for Oct 25 or Nov 25; may be paid elsewhere.",
+        "schedule": {
+          "type": "monthly",
+          "day": 25
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaau",
+        "name": "Prairie Energy",
+        "kind": "bill",
+        "amountCents": 31000,
+        "amountStatus": "estimate",
+        "confirmNote": "Not seen on the Home Account for Oct or Nov; may be paid another way.",
+        "schedule": {
+          "type": "monthly",
+          "day": 22
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaav",
+        "name": "Car tags renewal",
+        "kind": "one-time",
+        "amountCents": 0,
+        "amountStatus": "confirm",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "once",
+          "date": "2026-12-01"
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "One-time. Amount unknown: enter it when the notice is in hand.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaaw",
+        "name": "Harbor card",
+        "kind": "card",
+        "amountCents": 4500,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 11
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Not seen posted.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaax",
+        "name": "Outfitter card (Sam)",
+        "kind": "card",
+        "amountCents": 2200,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 2
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Not seen posted.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaay",
+        "name": "GameBox Plus",
+        "kind": "subscription",
+        "amountCents": 1499,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 14
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Not seen this window.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaaz",
+        "name": "Phone plan extra",
+        "kind": "bill",
+        "amountCents": 8520,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 2
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Posted once, on Nov 2.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaba",
+        "name": "Chirp add-ons (2 x $21.30)",
+        "kind": "subscription",
+        "amountCents": 4260,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 12
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Posted once, on Nov 13.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabb",
+        "name": "DREAM VISA",
+        "kind": "card",
+        "amountCents": 3100,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Seen once. Due day unknown; the 1st is a placeholder.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabc",
+        "name": "Budget auto insurance",
+        "kind": "bill",
+        "amountCents": 29000,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 9
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Likely lapsed.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabd",
+        "name": "Paws pet insurance",
+        "kind": "bill",
+        "amountCents": 2840,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Due day unknown; the 1st is a placeholder.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabe",
+        "name": "GameBox Pass",
+        "kind": "subscription",
+        "amountCents": 799,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabf",
+        "name": "UHD Plus",
+        "kind": "subscription",
+        "amountCents": 799,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 12
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabg",
+        "name": "Office Suite",
+        "kind": "subscription",
+        "amountCents": 799,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 23
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Likely inactive.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabh",
+        "name": "Cinema Max",
+        "kind": "subscription",
+        "amountCents": 0,
+        "amountStatus": "confirmed",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "done",
+        "status": "cancelled",
+        "startDate": "2026-11-28",
+        "notes": "Cancelled.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabi",
+        "name": "Chat Plus",
+        "kind": "subscription",
+        "amountCents": 0,
+        "amountStatus": "confirmed",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "done",
+        "status": "cancelled",
+        "startDate": "2026-11-28",
+        "notes": "Cancelled.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaabj",
+        "name": "SuperBot Heavy",
+        "kind": "subscription",
+        "amountCents": 0,
+        "amountStatus": "confirmed",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "done",
+        "status": "cancelled",
+        "startDate": "2026-11-28",
+        "notes": "Cancelled.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      }
+    ],
+    "occurrenceOverrides": [
+      {
+        "id": "seedaaat.2026-11-25",
+        "obligationId": "seedaaat",
+        "dueDate": "2026-11-25",
+        "status": "open",
+        "confirmNote": "Not seen on the Home Account. Still owed, or paid elsewhere?",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaat.2026-10-25",
+        "obligationId": "seedaaat",
+        "dueDate": "2026-10-25",
+        "status": "open",
+        "confirmNote": "May also be open, which would make the catch-up $960.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaau.2026-10-22",
+        "obligationId": "seedaaau",
+        "dueDate": "2026-10-22",
+        "status": "open",
+        "amountCents": 31000,
+        "amountStatus": "estimate",
+        "confirmNote": "October bill, about $310. Not seen on the Home Account.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaau.2026-11-22",
+        "obligationId": "seedaaau",
+        "dueDate": "2026-11-22",
+        "status": "open",
+        "amountCents": 0,
+        "amountUnknown": true,
+        "amountStatus": "confirm",
+        "confirmNote": "November bill, amount unknown. Not seen on the Home Account.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaaj.2026-11-28",
+        "obligationId": "seedaaaj",
+        "dueDate": "2026-11-28",
+        "status": "unpaid",
+        "confirmNote": "Not posted as of the snapshot.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      }
+    ],
+    "goals": [
+      {
+        "id": "seedaacr",
+        "order": 1,
+        "tag": "1",
+        "name": "Volt catch-up",
+        "targetCents": 48000,
+        "targetDate": "2026-12-11",
+        "stretchDate": "2026-12-18",
+        "altTargetCents": 96000,
+        "altNote": "if Oct 25 is also open",
+        "savedCents": 0,
+        "fundedBy": "both",
+        "amountStatus": "confirm",
+        "confirmNote": "Could be $960 if the Oct 25 payment is also open.",
+        "note": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacs",
+        "order": 2,
+        "tag": "2",
+        "name": "Pawn loan payoff",
+        "targetCents": 90000,
+        "targetDate": "2026-12-31",
+        "altTargetCents": 105000,
+        "altDate": "2027-01-30",
+        "altNote": "if paid in grace (last day)",
+        "savedCents": 0,
+        "fundedBy": "Alex",
+        "amountStatus": "confirm",
+        "confirmNote": "Both amounts are from the Nov 6 notice, not a fresh quote.",
+        "note": "Funded by Alex’s club pay.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaact",
+        "order": 3,
+        "tag": "3a",
+        "name": "Rent for January on time",
+        "targetCents": 150000,
+        "targetDate": "2027-01-08",
+        "savedCents": 0,
+        "fundedBy": "Sam",
+        "amountStatus": "confirmed",
+        "note": "Before the late fee. Funded by Sam’s checks.",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacu",
+        "order": 4,
+        "tag": "3b",
+        "name": "Rent for February set aside",
+        "targetCents": 150000,
+        "targetDate": "2027-01-29",
+        "savedCents": 0,
+        "fundedBy": "both",
+        "amountStatus": "confirmed",
+        "note": "",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      }
+    ],
+    "transactions": [
+      {
+        "id": "flfibackmkkiix",
+        "date": "2026-11-02",
+        "amountCents": -8412,
+        "categoryId": "catuncategorized",
+        "note": "",
+        "description": "MOUNTAIN GROCER #### DENVER CO",
+        "source": "import",
+        "accountNickname": "Home Account",
+        "dedupeKey": "Home Account|2026-11-02|-8412|mountain grocer #### denver co|0",
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      },
+      {
+        "id": "pieqvbhlrvpkiu",
+        "date": "2026-11-03",
+        "amountCents": 150000,
+        "categoryId": "catuncategorized",
+        "note": "",
+        "description": "PAYROLL DEPOSIT EXAMPLE CO",
+        "source": "import",
+        "accountNickname": "Home Account",
+        "dedupeKey": "Home Account|2026-11-03|150000|payroll deposit example co|0",
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      },
+      {
+        "id": "hgglcboxvvkagc",
+        "date": "2026-11-04",
+        "amountCents": -650,
+        "categoryId": "seedaacn",
+        "note": "",
+        "description": "CARD PURCHASE #### PEAK COFFEE",
+        "source": "import",
+        "accountNickname": "Home Account",
+        "dedupeKey": "Home Account|2026-11-04|-650|card purchase #### peak coffee|0",
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      },
+      {
+        "id": "lrmykksaledhzc",
+        "date": "2026-11-05",
+        "amountCents": -425,
+        "categoryId": "seedaacn",
+        "note": "",
+        "description": "PEAK COFFEE",
+        "source": "import",
+        "accountNickname": "Home Account",
+        "dedupeKey": "Home Account|2026-11-05|-425|peak coffee|0",
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      },
+      {
+        "id": "fkuyczybskrzhg",
+        "date": "2026-11-05",
+        "amountCents": -425,
+        "categoryId": "seedaacn",
+        "note": "",
+        "description": "PEAK COFFEE",
+        "source": "import",
+        "accountNickname": "Home Account",
+        "dedupeKey": "Home Account|2026-11-05|-425|peak coffee|1",
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      },
+      {
+        "id": "gbobmdqljujfpt",
+        "date": "2026-11-06",
+        "amountCents": -20000,
+        "categoryId": "cattransfer",
+        "note": "",
+        "description": "ONLINE TRANSFER TO SAVINGS REF ####",
+        "source": "import",
+        "accountNickname": "Home Account",
+        "dedupeKey": "Home Account|2026-11-06|-20000|online transfer to savings ref ####|0",
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      },
+      {
+        "id": "pglapsddiubvfu",
+        "date": "2026-11-08",
+        "amountCents": -2300,
+        "categoryId": "catuncategorized",
+        "note": "",
+        "description": "RIVERBEND PIZZA, \"THE BIG ONE\"",
+        "source": "import",
+        "accountNickname": "Home Account",
+        "dedupeKey": "Home Account|2026-11-08|-2300|riverbend pizza, \"the big one\"|0",
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      }
+    ],
+    "categories": [
+      {
+        "id": "seedaacd",
+        "name": "Housing / bills",
+        "color": "s1",
+        "plannedCents": 300000,
+        "everyday": false,
+        "order": 0,
+        "originalCents": 300000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaace",
+        "name": "Food / home",
+        "color": "s2",
+        "plannedCents": 120000,
+        "everyday": true,
+        "order": 1,
+        "originalCents": 120000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacf",
+        "name": "Misc",
+        "color": "neutral",
+        "plannedCents": 90000,
+        "everyday": true,
+        "order": 2,
+        "originalCents": 90000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacg",
+        "name": "Club card purchases",
+        "color": "neutral",
+        "parentId": "seedaacf",
+        "plannedCents": 25000,
+        "everyday": true,
+        "order": 0,
+        "originalCents": 25000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaach",
+        "name": "Clothes",
+        "color": "neutral",
+        "parentId": "seedaacf",
+        "plannedCents": 22000,
+        "everyday": true,
+        "order": 1,
+        "originalCents": 22000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaci",
+        "name": "Fitness",
+        "color": "neutral",
+        "parentId": "seedaacf",
+        "plannedCents": 20000,
+        "everyday": true,
+        "order": 2,
+        "originalCents": 20000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacj",
+        "name": "Hobby shops",
+        "color": "neutral",
+        "parentId": "seedaacf",
+        "plannedCents": 18000,
+        "everyday": true,
+        "order": 3,
+        "originalCents": 18000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaack",
+        "name": "Animals",
+        "color": "neutral",
+        "parentId": "seedaacf",
+        "plannedCents": 5000,
+        "everyday": true,
+        "order": 4,
+        "originalCents": 5000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacl",
+        "name": "Memberships",
+        "color": "s3",
+        "plannedCents": 45000,
+        "everyday": false,
+        "order": 3,
+        "originalCents": 45000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacm",
+        "name": "School / kids",
+        "color": "s4",
+        "plannedCents": 26000,
+        "everyday": false,
+        "order": 4,
+        "originalCents": 26000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacn",
+        "name": "Dining out",
+        "color": "s5",
+        "plannedCents": 21000,
+        "everyday": true,
+        "order": 5,
+        "originalCents": 21000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaaco",
+        "name": "Money moved out",
+        "color": "s6",
+        "plannedCents": 19000,
+        "everyday": true,
+        "order": 6,
+        "originalCents": 19000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacp",
+        "name": "Fuel / charging",
+        "color": "s7",
+        "plannedCents": 13000,
+        "everyday": true,
+        "order": 7,
+        "originalCents": 13000,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "seedaacq",
+        "name": "Bank fees",
+        "color": "s8",
+        "plannedCents": 600,
+        "everyday": true,
+        "order": 8,
+        "originalCents": 600,
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "catuncategorized",
+        "name": "Uncategorized",
+        "color": "neutral",
+        "plannedCents": 0,
+        "everyday": false,
+        "order": 9,
+        "kind": "uncategorized",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      },
+      {
+        "id": "cattransfer",
+        "name": "Transfer (not spending)",
+        "color": "neutral",
+        "plannedCents": 0,
+        "everyday": false,
+        "order": 10,
+        "kind": "transfer",
+        "updatedAt": "2026-11-29T05:47:00.000Z",
+        "updatedBy": "seed"
+      }
+    ],
+    "categoryRules": [
+      {
+        "id": "nikdafjgecidwo",
+        "contains": "peak coffee",
+        "categoryId": "seedaacn",
+        "order": 0,
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      }
+    ],
+    "importMappings": [
+      {
+        "id": "mrbxvmdrhvrcfs",
+        "bankNickname": "Home Account",
+        "columns": {
+          "date": "Date",
+          "description": "Description",
+          "debit": "Debit",
+          "credit": "Credit",
+          "status": "Status"
+        },
+        "updatedAt": "2026-11-29T16:00:00.000Z",
+        "updatedBy": "xblxilnmakkrem"
+      }
+    ],
+    "snapshot": {
+      "label": "as of Nov 28, 2026, from the starter sheet",
+      "incomeCents": 702000,
+      "incomeByOwner": [
+        {
+          "owner": "Sam",
+          "cents": 465833
+        },
+        {
+          "owner": "Alex",
+          "cents": 236167
+        }
+      ],
+      "outgoCents": 634600,
+      "categories": [
+        {
+          "categoryId": "seedaacd",
+          "cents": 300000
+        },
+        {
+          "categoryId": "seedaace",
+          "cents": 120000
+        },
+        {
+          "categoryId": "seedaacf",
+          "cents": 90000
+        },
+        {
+          "categoryId": "seedaacl",
+          "cents": 45000
+        },
+        {
+          "categoryId": "seedaacm",
+          "cents": 26000
+        },
+        {
+          "categoryId": "seedaacn",
+          "cents": 21000
+        },
+        {
+          "categoryId": "seedaaco",
+          "cents": 19000
+        },
+        {
+          "categoryId": "seedaacp",
+          "cents": 13000
+        },
+        {
+          "categoryId": "seedaacq",
+          "cents": 600
+        }
+      ],
+      "netCents": 67400,
+      "altNetCents": -11600,
+      "altNote": "if Volt $480 and Prairie $310 are still owed",
+      "updatedAt": "2026-11-29T05:47:00.000Z",
+      "updatedBy": "seed"
+    },
+    "settings": {
+      "horizonDays": 90,
+      "cushionCents": 0,
+      "includeEveryday": true,
+      "everydayDailyCents": 8660,
+      "everydayStatus": "estimate",
+      "reminder": {
+        "on": true,
+        "days": 7,
+        "changes": 25
+      }
+    },
+    "tombstones": [],
+    "device": {
+      "id": "xblxilnmakkrem",
+      "name": ""
+    },
+    "sync": {
+      "peers": {},
+      "lastBackupAt": "2026-11-29T16:00:00.000Z",
+      "changesSinceBackup": 9
+    }
+  }
+}

@@ -1,0 +1,1032 @@
+{
+  "app": "house-budget",
+  "schemaVersion": 1,
+  "exportedAt": "2026-11-28T22:47",
+  "data": {
+    "schemaVersion": 1,
+    "seedLabel": "as of Nov 28, 2026, from the starter sheet",
+    "accounts": [
+      {
+        "id": "ktpbewldmlhilg",
+        "nickname": "Home Account",
+        "balanceCents": 41235,
+        "balanceAsOf": "2026-11-28T22:47",
+        "note": "Joint. Net of pending card holds. Includes the $380.00 (Nov 27) and $320.00 (Nov 28) club deposits."
+      }
+    ],
+    "streams": [
+      {
+        "id": "luyrsdcbtldbeq",
+        "owner": "Sam",
+        "label": "Sam paycheck",
+        "cadence": "biweekly",
+        "anchorDate": "2026-11-20",
+        "landOffsetDays": 2,
+        "plannedCents": 215000,
+        "amountStatus": "estimate",
+        "includeInForecast": true,
+        "startDate": "2026-11-28",
+        "note": "Average of the last four checks (about $4,658.33 a month at 26 checks a year). Range seen: $1,900.00 to $2,400.00. Usually lands the Wednesday before the dated Friday."
+      },
+      {
+        "id": "zdxrauwmjdziba",
+        "owner": "Alex",
+        "label": "Alex club check",
+        "cadence": "weekly",
+        "anchorDate": "2026-11-27",
+        "landOffsetDays": 0,
+        "plannedCents": 31000,
+        "amountStatus": "estimate",
+        "includeInForecast": true,
+        "startDate": "2026-11-28",
+        "note": "Paid Fridays for the Fri to Thu period that ended the day before. About $1,343.33 a month."
+      },
+      {
+        "id": "fvyuiwifvlqsmh",
+        "owner": "Alex",
+        "label": "Alex club cash tips",
+        "cadence": "weekly",
+        "anchorDate": "2026-11-27",
+        "landOffsetDays": 0,
+        "plannedCents": 23500,
+        "amountStatus": "estimate",
+        "includeInForecast": true,
+        "startDate": "2026-11-28",
+        "note": "Planned on Fridays with the check. About $1,018.33 a month."
+      }
+    ],
+    "payOverrides": [
+      {
+        "id": "wvcibxnnojnzld",
+        "streamId": "luyrsdcbtldbeq",
+        "datedDate": "2026-10-09",
+        "status": "landed",
+        "actualCents": 240000,
+        "actualLandDate": "2026-10-07"
+      },
+      {
+        "id": "orsogjeiypruce",
+        "streamId": "luyrsdcbtldbeq",
+        "datedDate": "2026-10-23",
+        "status": "landed",
+        "actualCents": 190000,
+        "actualLandDate": "2026-10-24"
+      },
+      {
+        "id": "iruiioliwkiuxb",
+        "streamId": "luyrsdcbtldbeq",
+        "datedDate": "2026-11-06",
+        "status": "landed",
+        "actualCents": 230000,
+        "actualLandDate": "2026-11-04"
+      },
+      {
+        "id": "lhqykfhzwcicdb",
+        "streamId": "luyrsdcbtldbeq",
+        "datedDate": "2026-11-20",
+        "status": "landed",
+        "actualCents": 200000,
+        "actualLandDate": "2026-11-19"
+      },
+      {
+        "id": "kcvlspgneuppzm",
+        "streamId": "zdxrauwmjdziba",
+        "datedDate": "2026-10-16",
+        "status": "landed",
+        "actualCents": 25000,
+        "actualLandDate": "2026-10-16",
+        "note": "Check and tips combined for the week; split unknown."
+      },
+      {
+        "id": "hpllikepithurx",
+        "streamId": "zdxrauwmjdziba",
+        "datedDate": "2026-10-23",
+        "status": "landed",
+        "actualCents": 40000,
+        "actualLandDate": "2026-10-23",
+        "note": "Check and tips combined for the week; split unknown."
+      },
+      {
+        "id": "tsoqvffmvowqba",
+        "streamId": "zdxrauwmjdziba",
+        "datedDate": "2026-10-30",
+        "status": "landed",
+        "actualCents": 52000,
+        "actualLandDate": "2026-10-30",
+        "note": "Check and tips combined for the week; split unknown."
+      },
+      {
+        "id": "qnwlckulnvnura",
+        "streamId": "zdxrauwmjdziba",
+        "datedDate": "2026-11-06",
+        "status": "landed",
+        "actualCents": 90000,
+        "actualLandDate": "2026-11-06",
+        "note": "Check and tips combined for the week; split unknown."
+      },
+      {
+        "id": "gsoyajqgssgcqr",
+        "streamId": "zdxrauwmjdziba",
+        "datedDate": "2026-11-13",
+        "status": "landed",
+        "actualCents": 64000,
+        "actualLandDate": "2026-11-13",
+        "note": "Check and tips combined for the week; split unknown."
+      },
+      {
+        "id": "refvajflpvrsai",
+        "streamId": "zdxrauwmjdziba",
+        "datedDate": "2026-11-20",
+        "status": "landed",
+        "actualCents": 56000,
+        "actualLandDate": "2026-11-20",
+        "note": "Check and tips combined for the week; split unknown."
+      },
+      {
+        "id": "ennkimphpcerkm",
+        "streamId": "zdxrauwmjdziba",
+        "datedDate": "2026-11-27",
+        "status": "landed",
+        "actualCents": 70000,
+        "actualLandDate": "2026-11-27",
+        "note": "So far: $380.00 check Nov 27 + $320.00 deposit Nov 28. Week still open. Check and tips combined."
+      }
+    ],
+    "obligations": [
+      {
+        "id": "bnhlmdoreqofga",
+        "name": "Rent, Maple Court",
+        "kind": "bill",
+        "amountCents": 150000,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "lateAfterDay": 8,
+        "lateFeeCents": 7500,
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Includes parking. Paid from Sam’s check. The Oct and Nov posts were $1,580.40 and $1,574.10, about $75 over base, likely late fees."
+      },
+      {
+        "id": "gggcdhfnycoksn",
+        "name": "Northwind auto loan",
+        "kind": "loan",
+        "amountCents": 41025,
+        "amountStatus": "estimate",
+        "schedule": {
+          "type": "monthly",
+          "day": 14
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Last actual; next amount unknown. November drafted early, on the 8th."
+      },
+      {
+        "id": "veadymyurosthg",
+        "name": "Phone plan (Sam)",
+        "kind": "bill",
+        "amountCents": 18040,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "goiqffeehxmpmt",
+        "name": "After-school club",
+        "kind": "bill",
+        "amountCents": 24000,
+        "amountStatus": "estimate",
+        "confirmNote": "Date is a placeholder: it posts on school days, not a fixed day.",
+        "schedule": {
+          "type": "monthly",
+          "day": 22
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Posts as Pine Ridge School. About $30 a school day; a full school month could be about $600."
+      },
+      {
+        "id": "ofwfovndovfhtc",
+        "name": "Studio Pro",
+        "kind": "subscription",
+        "amountCents": 9000,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 5
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "qvmokwtcqqrzqr",
+        "name": "Shield Insurance",
+        "kind": "bill",
+        "amountCents": 13215,
+        "amountStatus": "confirmed",
+        "confirmNote": "Confirm how often this bills.",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "qxiyijiduquoap",
+        "name": "Fiber Internet",
+        "kind": "bill",
+        "amountCents": 9530,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "ttenaedlbxoldw",
+        "name": "Chirp Premium",
+        "kind": "subscription",
+        "amountCents": 6000,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 12
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "hvcrlwrynlyrvv",
+        "name": "Stream TV",
+        "kind": "subscription",
+        "amountCents": 7250,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 30
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "ivrpqvbxahluym",
+        "name": "Orchid card",
+        "kind": "card",
+        "amountCents": 2500,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "twice-monthly",
+          "days": [
+            13,
+            28
+          ]
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "$25.00 on the 13th and $25.00 on the 28th ($50 a month)."
+      },
+      {
+        "id": "xsjqyjxpzitxpd",
+        "name": "Summit card",
+        "kind": "card",
+        "amountCents": 3500,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 6
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "utugjjrjmojxei",
+        "name": "Tune Family",
+        "kind": "subscription",
+        "amountCents": 1875,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 14
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "ebspglolaikxab",
+        "name": "Volt Connect",
+        "kind": "subscription",
+        "amountCents": 1240,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 20
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "dcgbkobmxbrkyn",
+        "name": "Parcel Plus",
+        "kind": "subscription",
+        "amountCents": 820,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 6
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "zvdqjowdpctwwe",
+        "name": "Cloud Alex",
+        "kind": "subscription",
+        "amountCents": 149,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 19
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "fyfukaeetdwzqb",
+        "name": "Cloud Sam",
+        "kind": "subscription",
+        "amountCents": 349,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 20
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "vvxlrhwiwnfuwk",
+        "name": "Ink Refresh",
+        "kind": "subscription",
+        "amountCents": 510,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 25
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "zugrezsgtadcgq",
+        "name": "Drive One",
+        "kind": "subscription",
+        "amountCents": 149,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 17
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "ftoniyiqsiomet",
+        "name": "Bookshelf",
+        "kind": "subscription",
+        "amountCents": 125,
+        "amountStatus": "confirmed",
+        "schedule": {
+          "type": "monthly",
+          "day": 19
+        },
+        "amountChanges": [
+          {
+            "from": "2026-12-19",
+            "amountCents": 949,
+            "amountStatus": "estimate",
+            "confirmNote": "Confirm the with-tax amount."
+          }
+        ],
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Promo price until Dec 19, 2026; then about $9.49 plus tax."
+      },
+      {
+        "id": "axutpznsdcbbnc",
+        "name": "Volt Payment",
+        "kind": "loan",
+        "amountCents": 48000,
+        "amountStatus": "confirm",
+        "confirmNote": "Not seen on the Home Account for Oct 25 or Nov 25; may be paid elsewhere.",
+        "schedule": {
+          "type": "monthly",
+          "day": 25
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "begtdecxygedhe",
+        "name": "Prairie Energy",
+        "kind": "bill",
+        "amountCents": 31000,
+        "amountStatus": "estimate",
+        "confirmNote": "Not seen on the Home Account for Oct or Nov; may be paid another way.",
+        "schedule": {
+          "type": "monthly",
+          "day": 22
+        },
+        "includeInForecast": true,
+        "review": "done",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "pkjawbcdmncpwo",
+        "name": "Car tags renewal",
+        "kind": "one-time",
+        "amountCents": 0,
+        "amountStatus": "confirm",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "once",
+          "date": "2026-12-01"
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "One-time. Amount unknown: enter it when the notice is in hand."
+      },
+      {
+        "id": "fjteiqqgrjndfd",
+        "name": "Harbor card",
+        "kind": "card",
+        "amountCents": 4500,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 11
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Not seen posted."
+      },
+      {
+        "id": "nvzzouxtqmjyil",
+        "name": "Outfitter card (Sam)",
+        "kind": "card",
+        "amountCents": 2200,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 2
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Not seen posted."
+      },
+      {
+        "id": "nrmzoycgdxrhbb",
+        "name": "GameBox Plus",
+        "kind": "subscription",
+        "amountCents": 1499,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 14
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Not seen this window."
+      },
+      {
+        "id": "fxkkuititlitqz",
+        "name": "Phone plan extra",
+        "kind": "bill",
+        "amountCents": 8520,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 2
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Posted once, on Nov 2."
+      },
+      {
+        "id": "nngwqxvfkabhpj",
+        "name": "Chirp add-ons (2 x $21.30)",
+        "kind": "subscription",
+        "amountCents": 4260,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 12
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Posted once, on Nov 13."
+      },
+      {
+        "id": "uriloukcutofvf",
+        "name": "DREAM VISA",
+        "kind": "card",
+        "amountCents": 3100,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Seen once. Due day unknown; the 1st is a placeholder."
+      },
+      {
+        "id": "kyreglbrqvwrqr",
+        "name": "Budget auto insurance",
+        "kind": "bill",
+        "amountCents": 29000,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 9
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Likely lapsed."
+      },
+      {
+        "id": "yqtjqoxvuqmkdr",
+        "name": "Paws pet insurance",
+        "kind": "bill",
+        "amountCents": 2840,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Due day unknown; the 1st is a placeholder."
+      },
+      {
+        "id": "uahfyqsnahgcgy",
+        "name": "GameBox Pass",
+        "kind": "subscription",
+        "amountCents": 799,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 8
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "bsryrkovidnqvo",
+        "name": "UHD Plus",
+        "kind": "subscription",
+        "amountCents": 799,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 12
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": ""
+      },
+      {
+        "id": "ywrusaiymjorbh",
+        "name": "Office Suite",
+        "kind": "subscription",
+        "amountCents": 799,
+        "amountStatus": "confirm",
+        "schedule": {
+          "type": "monthly",
+          "day": 23
+        },
+        "includeInForecast": false,
+        "review": "pending",
+        "status": "active",
+        "startDate": "2026-11-28",
+        "notes": "Likely inactive."
+      },
+      {
+        "id": "zmsvkafuhfiega",
+        "name": "Cinema Max",
+        "kind": "subscription",
+        "amountCents": 0,
+        "amountStatus": "confirmed",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "done",
+        "status": "cancelled",
+        "startDate": "2026-11-28",
+        "notes": "Cancelled."
+      },
+      {
+        "id": "srdivpnakdmeed",
+        "name": "Chat Plus",
+        "kind": "subscription",
+        "amountCents": 0,
+        "amountStatus": "confirmed",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "done",
+        "status": "cancelled",
+        "startDate": "2026-11-28",
+        "notes": "Cancelled."
+      },
+      {
+        "id": "etvojwmfwsobdc",
+        "name": "SuperBot Heavy",
+        "kind": "subscription",
+        "amountCents": 0,
+        "amountStatus": "confirmed",
+        "amountUnknown": true,
+        "schedule": {
+          "type": "monthly",
+          "day": 1
+        },
+        "includeInForecast": false,
+        "review": "done",
+        "status": "cancelled",
+        "startDate": "2026-11-28",
+        "notes": "Cancelled."
+      }
+    ],
+    "occurrenceOverrides": [
+      {
+        "id": "ltlmyajkgcjrsx",
+        "obligationId": "axutpznsdcbbnc",
+        "dueDate": "2026-11-25",
+        "status": "open",
+        "confirmNote": "Not seen on the Home Account. Still owed, or paid elsewhere?"
+      },
+      {
+        "id": "ixtxayhrwothpi",
+        "obligationId": "axutpznsdcbbnc",
+        "dueDate": "2026-10-25",
+        "status": "open",
+        "confirmNote": "May also be open, which would make the catch-up $960."
+      },
+      {
+        "id": "iqwnxcaizglhzr",
+        "obligationId": "begtdecxygedhe",
+        "dueDate": "2026-10-22",
+        "status": "open",
+        "amountCents": 31000,
+        "amountStatus": "estimate",
+        "confirmNote": "October bill, about $310. Not seen on the Home Account."
+      },
+      {
+        "id": "tbnkbenpoxyvss",
+        "obligationId": "begtdecxygedhe",
+        "dueDate": "2026-11-22",
+        "status": "open",
+        "amountCents": 0,
+        "amountUnknown": true,
+        "amountStatus": "confirm",
+        "confirmNote": "November bill, amount unknown. Not seen on the Home Account."
+      },
+      {
+        "id": "rajvciuidcxixg",
+        "obligationId": "ivrpqvbxahluym",
+        "dueDate": "2026-11-28",
+        "status": "unpaid",
+        "confirmNote": "Not posted as of the snapshot."
+      }
+    ],
+    "goals": [
+      {
+        "id": "lbejpucijvpzhw",
+        "order": 1,
+        "tag": "1",
+        "name": "Volt catch-up",
+        "targetCents": 48000,
+        "targetDate": "2026-12-11",
+        "stretchDate": "2026-12-18",
+        "altTargetCents": 96000,
+        "altNote": "if Oct 25 is also open",
+        "savedCents": 0,
+        "fundedBy": "both",
+        "amountStatus": "confirm",
+        "confirmNote": "Could be $960 if the Oct 25 payment is also open.",
+        "note": ""
+      },
+      {
+        "id": "agzntkermlibzf",
+        "order": 2,
+        "tag": "2",
+        "name": "Pawn loan payoff",
+        "targetCents": 90000,
+        "targetDate": "2026-12-31",
+        "altTargetCents": 105000,
+        "altDate": "2027-01-30",
+        "altNote": "if paid in grace (last day)",
+        "savedCents": 0,
+        "fundedBy": "Alex",
+        "amountStatus": "confirm",
+        "confirmNote": "Both amounts are from the Nov 6 notice, not a fresh quote.",
+        "note": "Funded by Alex’s club pay."
+      },
+      {
+        "id": "gudzkcoyecbrtd",
+        "order": 3,
+        "tag": "3a",
+        "name": "Rent for January on time",
+        "targetCents": 150000,
+        "targetDate": "2027-01-08",
+        "savedCents": 0,
+        "fundedBy": "Sam",
+        "amountStatus": "confirmed",
+        "note": "Before the late fee. Funded by Sam’s checks."
+      },
+      {
+        "id": "tdvptrsyifsfci",
+        "order": 4,
+        "tag": "3b",
+        "name": "Rent for February set aside",
+        "targetCents": 150000,
+        "targetDate": "2027-01-29",
+        "savedCents": 0,
+        "fundedBy": "both",
+        "amountStatus": "confirmed",
+        "note": ""
+      }
+    ],
+    "transactions": [
+      {
+        "id": "sgbpqyfbetwork",
+        "date": "2026-11-28",
+        "amountCents": -1234,
+        "categoryId": "zcqbhjxunhvgav",
+        "note": "backup test"
+      }
+    ],
+    "categories": [
+      {
+        "id": "kqxtxcfxowftwm",
+        "name": "Housing / bills",
+        "color": "s1",
+        "plannedCents": 300000,
+        "everyday": false
+      },
+      {
+        "id": "zcqbhjxunhvgav",
+        "name": "Food / home",
+        "color": "s2",
+        "plannedCents": 120000,
+        "everyday": true
+      },
+      {
+        "id": "rqynozsspbgltp",
+        "name": "Misc",
+        "color": "neutral",
+        "plannedCents": 90000,
+        "everyday": true
+      },
+      {
+        "id": "cnbqwdwlqswnwy",
+        "name": "Club card purchases",
+        "color": "neutral",
+        "parentId": "rqynozsspbgltp",
+        "plannedCents": 25000,
+        "everyday": true
+      },
+      {
+        "id": "plixfrhblyxxst",
+        "name": "Clothes",
+        "color": "neutral",
+        "parentId": "rqynozsspbgltp",
+        "plannedCents": 22000,
+        "everyday": true
+      },
+      {
+        "id": "moyxrtraliasxe",
+        "name": "Fitness",
+        "color": "neutral",
+        "parentId": "rqynozsspbgltp",
+        "plannedCents": 20000,
+        "everyday": true
+      },
+      {
+        "id": "zzbqohaavxgapw",
+        "name": "Hobby shops",
+        "color": "neutral",
+        "parentId": "rqynozsspbgltp",
+        "plannedCents": 18000,
+        "everyday": true
+      },
+      {
+        "id": "uvgkfsowplmwgo",
+        "name": "Animals",
+        "color": "neutral",
+        "parentId": "rqynozsspbgltp",
+        "plannedCents": 5000,
+        "everyday": true
+      },
+      {
+        "id": "edqlcyuabsnlmz",
+        "name": "Memberships",
+        "color": "s3",
+        "plannedCents": 45000,
+        "everyday": false
+      },
+      {
+        "id": "khirrpripjkysc",
+        "name": "School / kids",
+        "color": "s4",
+        "plannedCents": 26000,
+        "everyday": false
+      },
+      {
+        "id": "feidvlmubfqkhn",
+        "name": "Dining out",
+        "color": "s5",
+        "plannedCents": 21000,
+        "everyday": true
+      },
+      {
+        "id": "xxigahpfpbmahe",
+        "name": "Money moved out",
+        "color": "s6",
+        "plannedCents": 19000,
+        "everyday": true
+      },
+      {
+        "id": "njjsidetkuacdc",
+        "name": "Fuel / charging",
+        "color": "s7",
+        "plannedCents": 13000,
+        "everyday": true
+      },
+      {
+        "id": "jqltglsgttmncm",
+        "name": "Bank fees",
+        "color": "s8",
+        "plannedCents": 600,
+        "everyday": true
+      }
+    ],
+    "snapshot": {
+      "label": "as of Nov 28, 2026, from the starter sheet",
+      "incomeCents": 702000,
+      "incomeByOwner": [
+        {
+          "owner": "Sam",
+          "cents": 465833
+        },
+        {
+          "owner": "Alex",
+          "cents": 236167
+        }
+      ],
+      "outgoCents": 634600,
+      "categories": [
+        {
+          "name": "Housing / bills",
+          "cents": 300000
+        },
+        {
+          "name": "Food / home",
+          "cents": 120000
+        },
+        {
+          "name": "Misc",
+          "cents": 90000
+        },
+        {
+          "name": "Memberships",
+          "cents": 45000
+        },
+        {
+          "name": "School / kids",
+          "cents": 26000
+        },
+        {
+          "name": "Dining out",
+          "cents": 21000
+        },
+        {
+          "name": "Money moved out",
+          "cents": 19000
+        },
+        {
+          "name": "Fuel / charging",
+          "cents": 13000
+        },
+        {
+          "name": "Bank fees",
+          "cents": 600
+        }
+      ],
+      "netCents": 67400,
+      "altNetCents": -11600,
+      "altNote": "if Volt $480 and Prairie $310 are still owed"
+    },
+    "settings": {
+      "horizonDays": 90,
+      "cushionCents": 0,
+      "includeEveryday": true,
+      "everydayDailyCents": 8660,
+      "everydayStatus": "estimate"
+    }
+  }
+}

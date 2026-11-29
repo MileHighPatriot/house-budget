@@ -1,0 +1,29 @@
+node_modules/
+dist/
+dev-dist/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# household data never goes in git
+*.csv
+!tests/fixtures/*.csv
+exports/
+backups/
+*.db
+*.sqlite
+house-budget-backup-*.json
+house-budget-*.json
+*backup*.json
+
+# never commit certificates or keys
+certs/
+.certs/
+*.pem
+*.key
+*.crt
+
+.DS_Store
+*.log
+.env*
+!.env.example
