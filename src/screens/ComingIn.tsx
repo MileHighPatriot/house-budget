@@ -1,10 +1,10 @@
 import type { ChartConfiguration } from 'chart.js';
-import { addDays, fmtDay, fmtWeekday } from '../lib/dates';
+import { addDays, diffDays, fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { upsert } from '../lib/actions';
 import { fmt, fmtSigned, fmtWhole, parseMoney, toInput } from '../lib/money';
-import { loungeStreams, loungeWeeks, splitAverages, splitWeek, undoSplit, type LoungeWeek } from '../lib/split';
+import { enterLoungeWeek, loungeStreams, loungeWeeks, splitAverages, splitWeek, undoSplit, type LoungeWeek } from '../lib/split';
 import type { Ctx } from '../ui/ctx';
-import { money, type FormSpec } from '../ui/Form';
+import { money, str, type FormSpec, type Values } from '../ui/Form';
 import { payFor, type PayOccurrence } from '../lib/schedule';
 import type { IncomeStream } from '../lib/types';
 import { Estimate } from '../ui/bits';
@@ -177,6 +177,93 @@ function splitSpec(ctx: Ctx, week: LoungeWeek): FormSpec {
   };
 }
 
+/** One form for a week's check and tips: both land the same day, so they are entered together. */
+export function loungeSpec(ctx: Ctx): FormSpec | null {
+  const { data, today } = ctx;
+  const { check, tips } = loungeStreams(data);
+  if (!check || !tips) return null;
+  const paydays = payFor(data, check, addDays(today, -28), addDays(today, 8));
+  if (paydays.length === 0) return null;
+  const weeks = loungeWeeks(data);
+  // the payday nearest today that has not been entered yet, else the nearest one
+  const byNear = [...paydays].sort((a, b) => Math.abs(diffDays(a.expectedLandDate, today)) - Math.abs(diffDays(b.expectedLandDate, today)));
+  const first = byNear.find((p) => p.status === 'expected') ?? byNear[0];
+  const cents = (v: Values[string] | undefined): number | null => (str(v) ? parseMoney(str(v)) : null);
+  /** What is already stored for a week, as form values. */
+  const stored = (dated: string): Values => {
+    const week = weeks.find((w) => w.datedDate === dated);
+    const pay = paydays.find((p) => p.datedDate === dated);
+    return {
+      week: dated,
+      check: week?.split ? toInput(week.split.checkCents) : '',
+      tips: week?.split ? toInput(week.split.tipsCents) : '',
+      total: week ? toInput(week.totalCents) : '',
+      date: pay?.status === 'landed' ? pay.landDate : today,
+    };
+  };
+  const plannedCents = check.plannedCents + tips.plannedCents;
+  return {
+    title: 'Enter check and tips',
+    note:
+      `Planned ${fmt(plannedCents)} a week${check.amountStatus === 'estimate' || tips.amountStatus === 'estimate' ? ' (estimate)' : ''}. ` +
+      'Type the check and the tips. If you only know the total, type that alone and split it later.',
+    fields: [
+      {
+        key: 'week', label: 'Payday', type: 'select',
+        options: paydays.map((p) => ({
+          value: p.datedDate,
+          label: `${fmtWeekday(p.datedDate)}${p.periodStart ? `, covers ${fmtDay(p.periodStart)} to ${fmtDay(p.periodEnd!)}` : ''}${p.status === 'landed' ? ' (entered)' : ''}`,
+        })),
+      },
+      { key: 'check', label: 'Check', type: 'money', optional: true },
+      { key: 'tips', label: 'Tips', type: 'money', optional: true },
+      { key: 'total', label: 'Week total', type: 'money', optional: true },
+      { key: 'date', label: 'Date it landed', type: 'date' },
+    ],
+    values: stored(first.datedDate),
+    derive: (v, changed) => {
+      if (changed === 'week') return stored(str(v.week));
+      const check = cents(v.check);
+      const tips = cents(v.tips);
+      const total = cents(v.total);
+      if (changed === 'check' || changed === 'tips') {
+        return check !== null && tips !== null && check >= 0 && tips >= 0 ? { ...v, total: toInput(check + tips) } : v;
+      }
+      if (changed === 'total' && total !== null) {
+        // the total and one side are known: fill in the other
+        if (check !== null && !str(v.tips) && check <= total) return { ...v, tips: toInput(total - check) };
+        if (tips !== null && !str(v.check) && tips <= total) return { ...v, check: toInput(total - tips) };
+      }
+      return v;
+    },
+    submitLabel: 'Save',
+    onSubmit: (v) => {
+      const dated = str(v.week);
+      const date = str(v.date);
+      if (!isDate(date)) return 'Date it landed: pick a date.';
+      const check = cents(v.check);
+      const tips = cents(v.tips);
+      const total = cents(v.total);
+      if ([check, tips, total].some((n) => n !== null && n < 0)) return 'Amounts cannot be negative.';
+      let entry: Parameters<typeof enterLoungeWeek>[2];
+      if (check === null && tips === null) {
+        if (total === null) return 'Type the check and the tips, or the week total.';
+        entry = { totalCents: total };
+      } else if (check === null || tips === null) {
+        return `${check === null ? 'Check' : 'Tips'}: type an amount, or 0 if there was none.`;
+      } else {
+        if (total !== null && total !== check + tips) return `Check and tips add up to ${fmt(check + tips)}, not ${fmt(total)}.`;
+        entry = { checkCents: check, tipsCents: tips };
+      }
+      const result = enterLoungeWeek(ctx.data, dated, entry, date);
+      if (typeof result === 'string') return result;
+      ctx.update((d) => { const r = enterLoungeWeek(d, dated, entry, date); return typeof r === 'string' ? d : r; });
+      ctx.toast('totalCents' in entry ? 'Week saved as one amount' : 'Check and tips saved');
+      return undefined;
+    },
+  };
+}
+
 function LoungeCard() {
   const ctx = useApp();
   const { data } = ctx;
@@ -272,9 +359,18 @@ export function ComingIn() {
     .flatMap((s) => payFor(data, s, addDays(today, FAR_BACK), addDays(today, -1)))
     .filter((p) => p.status !== 'expected')
     .sort((a, b) => b.landDate.localeCompare(a.landDate));
+  const lounge = loungeSpec(ctx);
   return (
     <div className="grid two">
       <div className="stack">
+        {lounge && (
+          <section className="card tight">
+            <button type="button" className="btn primary block" data-testid="enter-lounge" onClick={() => ctx.openForm(lounge)}>
+              Enter check and tips
+            </button>
+            <p className="caption">One step for the week: both land on the same day.</p>
+          </section>
+        )}
         {active.map((s) => <StreamCard key={s.id} stream={s} />)}
         <section className="card tight">
           <button type="button" className="btn block" onClick={() => ctx.openForm(streamSpec(ctx))}>Add income stream</button>

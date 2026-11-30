@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { parseBackup } from '../src/lib/backup';
 import { monthSummary } from '../src/lib/forecast';
 import { payOccurrences } from '../src/lib/schedule';
-import { loungeStreams, loungeWeeks, splitAverages, splitWeek, undoSplit } from '../src/lib/split';
+import { enterLoungeWeek, loungeStreams, loungeWeeks, splitAverages, splitWeek, undoSplit } from '../src/lib/split';
 import type { AppData } from '../src/lib/types';
 import { COMBINED_WEEKS, SPLIT_SUGGESTIONS } from './fixtures/household';
 import { cents, seed } from './helpers';
@@ -98,4 +98,66 @@ test('a version 1 backup gets its combined weeks flagged', () => {
   expect(weeks.map((w) => w.totalCents)).toEqual([25000, 40000, 52000, 90000, 64000, 56000, 70000]);
   expect(weeks.at(-1)!.open).toBe(true);
   expect(loungeStreams(parsed.file.data).tips?.label).toBe('Alex club cash tips');
+});
+
+describe('entering a week in one step', () => {
+  const WEEK = '2026-12-04';
+  const landed = (d: AppData, role: 'check' | 'tips') => {
+    const stream = loungeStreams(d)[role]!;
+    // occurrences are found by the day they land, which can be after the payday
+    return payOccurrences(stream, d.payOverrides, WEEK, '2026-12-10').find((p) => p.datedDate === WEEK)!;
+  };
+
+  test('check and tips are saved split, each on its own stream', () => {
+    const base = seed();
+    const next = enterLoungeWeek(base, WEEK, { checkCents: 32000, tipsCents: 21000 }, '2026-12-05') as AppData;
+    expect(landed(next, 'check')).toMatchObject({ status: 'landed', actualCents: 32000, landDate: '2026-12-05' });
+    expect(landed(next, 'tips')).toMatchObject({ status: 'landed', actualCents: 21000, landDate: '2026-12-05' });
+    expect(loungeWeeks(next).find((w) => w.datedDate === WEEK)).toMatchObject({ totalCents: 53000, split: { checkCents: 32000, tipsCents: 21000 } });
+    // nothing else moved
+    expect(next.payOverrides.length).toBe(base.payOverrides.length + 2);
+    expect(next.streams).toBe(base.streams);
+  });
+
+  test('a total alone is one combined week, and the tips are not expected a second time', () => {
+    const base = seed();
+    const next = enterLoungeWeek(base, WEEK, { totalCents: 53000 }, '2026-12-04') as AppData;
+    expect(landed(next, 'check')).toMatchObject({ status: 'landed', actualCents: 53000 });
+    expect(landed(next, 'tips').status).toBe('skipped');
+    expect(loungeWeeks(next).find((w) => w.datedDate === WEEK)).toMatchObject({ totalCents: 53000, split: null });
+    // the month's income is the planned figure for that week swapped for what was entered, once
+    const planned = loungeStreams(base).check!.plannedCents + loungeStreams(base).tips!.plannedCents;
+    expect(income(next, '2026-12') - income(base, '2026-12')).toBe(53000 - planned);
+  });
+
+  test('a combined week can be split later, undone, and never counts twice', () => {
+    const base = seed();
+    const combined = enterLoungeWeek(base, WEEK, { totalCents: 53000 }, '2026-12-04') as AppData;
+    const split = splitWeek(combined, WEEK, 30000) as AppData;
+    expect(landed(split, 'tips')).toMatchObject({ status: 'landed', actualCents: 23000 });
+    expect(income(split, '2026-12')).toBe(income(combined, '2026-12'));
+    const undone = undoSplit(split, WEEK);
+    expect(landed(undone, 'tips').status).toBe('skipped');
+    expect(income(undone, '2026-12')).toBe(income(combined, '2026-12'));
+  });
+
+  test('entering a week again replaces it', () => {
+    const once = enterLoungeWeek(seed(), WEEK, { totalCents: 53000 }, '2026-12-04') as AppData;
+    const twice = enterLoungeWeek(once, WEEK, { checkCents: 30000, tipsCents: 0 }, '2026-12-04') as AppData;
+    expect(landed(twice, 'check').actualCents).toBe(30000);
+    expect(landed(twice, 'tips')).toMatchObject({ status: 'landed', actualCents: 0 });
+    expect(twice.payOverrides.length).toBe(once.payOverrides.length);
+  });
+
+  test('zero and negative amounts are refused in words', () => {
+    expect(enterLoungeWeek(seed(), WEEK, { totalCents: 0 }, WEEK)).toBe('Enter more than zero.');
+    expect(enterLoungeWeek(seed(), WEEK, { checkCents: -100, tipsCents: 500 }, WEEK)).toBe('Amounts cannot be negative.');
+  });
+
+  test('planning amounts stay estimates: entering a week never confirms them', () => {
+    const base = seed();
+    const next = enterLoungeWeek(base, WEEK, { checkCents: 32000, tipsCents: 21000 }, WEEK) as AppData;
+    expect(loungeStreams(next).check!.amountStatus).toBe(loungeStreams(base).check!.amountStatus);
+    expect(loungeStreams(next).tips!.amountStatus).toBe(loungeStreams(base).tips!.amountStatus);
+  });
 });
