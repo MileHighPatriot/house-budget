@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { App } from './App';
+import { watchForUpdate } from './lib/update';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -13,7 +14,17 @@ createRoot(document.getElementById('root')!).render(
 // browser allows it (https or localhost).
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    const hadWorker = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.register('./sw.js').then((registration) => {
+      watchForUpdate({
+        hadWorker,
+        check: () => { registration.update().catch(() => undefined); },
+        onNewVersion: (cb) => navigator.serviceWorker.addEventListener('controllerchange', cb),
+        onVisible: (cb) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cb(); }),
+        busy: () => Boolean(document.querySelector('[role="dialog"]')),
+        reload: () => window.location.reload(),
+      });
+    }).catch(() => undefined);
   });
 }
 // Ask the browser to keep this device's data even when storage runs low.
