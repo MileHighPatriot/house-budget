@@ -6,12 +6,13 @@ import {
 } from '../lib/dates';
 import { horizonEnd } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
-import { flagsFor, occurrences, showDate, showDates, type Occurrence } from '../lib/schedule';
+import { flagsFor, nextOpenDue, occurrences, showDate, showDates, type Occurrence } from '../lib/schedule';
 import type { Obligation, Schedule } from '../lib/types';
 import { BillRow, Confirm, Estimate } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { billSpec, occurrenceSpec } from '../ui/forms';
 import { NeedsMatching } from '../ui/MatchSheets';
+import { openPlan } from '../ui/PlanSheet';
 
 type Filter = 'all' | 'unpaid' | 'overdue' | 'confirm';
 const FILTERS: { key: Filter; label: string }[] = [
@@ -64,6 +65,7 @@ function OpenItems({ open, pending }: { open: Occurrence[]; pending: Obligation[
               <button type="button" className="btn" onClick={() => ctx.update((d) => paidElsewhere(d, o.obligationId, o.dueDate))}>
                 Paid elsewhere
               </button>
+              <button type="button" className="btn" onClick={() => openPlan(ctx, o)}>Change when I pay</button>
               <button type="button" className="btn ghost" onClick={() => ctx.openForm(occurrenceSpec(ctx, o))}>Edit</button>
             </div>
           </li>
@@ -97,6 +99,9 @@ function OpenItems({ open, pending }: { open: Occurrence[]; pending: Obligation[
                   >
                     Paid elsewhere
                   </button>
+                  {nextOpenDue(ctx.data, o.id, ctx.today) && (
+                    <button type="button" className="btn" onClick={() => openPlan(ctx, nextOpenDue(ctx.data, o.id, ctx.today)!)}>Change when I pay</button>
+                  )}
                   <button type="button" className="btn ghost" onClick={() => ctx.openForm(billSpec(ctx, o))}>Edit</button>
                 </div>
               </li>

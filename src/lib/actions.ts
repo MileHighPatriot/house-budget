@@ -106,6 +106,20 @@ export function setPaymentPlan(
     : patchOccurrence(data, obligationId, dueDate, plan, clear);
 }
 
+/**
+ * Planning how to pay something says it is owed. An open item becomes a normal
+ * unpaid bill. With include set, a bill left out of the forecast goes in.
+ * Amount marks (estimate, confirm) are not touched.
+ */
+export function countAsOwed(data: AppData, obligationId: string, dueDate: ISODate, include: boolean): AppData {
+  let next = data;
+  const stored = data.occurrenceOverrides.find((o) => o.obligationId === obligationId && o.dueDate === dueDate);
+  if (stored?.status === 'open') next = stillOwed(next, obligationId, dueDate);
+  const ob = next.obligations.find((o) => o.id === obligationId);
+  if (include && ob && !ob.includeInForecast) next = upsert(next, 'obligations', { ...ob, includeInForecast: true, review: 'done' });
+  return next;
+}
+
 /** Back to the normal due date. What was paid stays paid. */
 export const clearPlan = (data: AppData, obligationId: string, dueDate: ISODate): AppData =>
   patchOccurrence(data, obligationId, dueDate, {}, ['planKind', 'payDate', 'planParts', 'planNote']);

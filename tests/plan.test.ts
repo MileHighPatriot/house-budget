@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { clearPlan, patchOccurrence, setOccurrenceStatus, setPartPaid, setPayDate, setPaymentPlan } from '../src/lib/actions';
+import { clearPlan, countAsOwed, patchOccurrence, setOccurrenceStatus, setPartPaid, setPayDate, setPaymentPlan } from '../src/lib/actions';
 import { parseBackup, serializeBackup } from '../src/lib/backup';
 import { forecast } from '../src/lib/forecast';
 import { evenParts, planLine, planProblem } from '../src/lib/plan';
 import { fromRow, toRow } from '../src/lib/remote/rows';
-import { flagsFor, occurrences, showDate, showDates } from '../src/lib/schedule';
+import { flagsFor, nextOpenDue, occurrences, showDate, showDates } from '../src/lib/schedule';
 import type { AppData } from '../src/lib/types';
 import { bill, seed } from './helpers';
 
@@ -242,5 +242,45 @@ describe('a plan travels with the data', () => {
     if (!parsed.ok) return;
     const kept = parsed.file.data.occurrenceOverrides.find((o) => o.dueDate === DUE && o.obligationId === phone(base).id)!;
     expect(kept).toMatchObject({ planKind: 'put-off', payDate: '2026-12-18', planNote: 'why' });
+  });
+});
+
+describe('every bill can be planned', () => {
+  test('an open item with a plan counts as still owed, and keeps its amount marks', () => {
+    const base = seed();
+    const open = occurrences(base, '2026-01-01', '2026-12-31').find((o) => o.status === 'open')!;
+    expect(open).toBeTruthy();
+    expect(open.payments).toEqual([]); // not in the forecast while it is open
+    const data = setPayDate(countAsOwed(base, open.obligationId, open.dueDate, true), open.obligationId, open.dueDate, 'put-off', '2026-12-20');
+    const after = occurrences(data, open.dueDate, open.dueDate).find((o) => o.obligationId === open.obligationId)!;
+    expect(after.status).toBe('unpaid');
+    expect(after.amountStatus).toBe(open.amountStatus);
+    expect(after.amountUnknown).toBe(open.amountUnknown);
+    expect(after.payDate).toBe('2026-12-20');
+    expect(after.plan?.kind).toBe('put-off');
+  });
+
+  test('a bill left out of the forecast goes in only when asked', () => {
+    const base = seed();
+    const out = base.obligations.find((o) => o.status === 'active' && !o.includeInForecast && o.schedule.type !== 'once')!;
+    const next = nextOpenDue(base, out.id, TODAY)!;
+    expect(next).toBeTruthy();
+    const kept = countAsOwed(base, out.id, next.dueDate, false);
+    expect(kept.obligations.find((o) => o.id === out.id)!.includeInForecast).toBe(false);
+    const put = countAsOwed(base, out.id, next.dueDate, true);
+    const ob = put.obligations.find((o) => o.id === out.id)!;
+    expect(ob.includeInForecast).toBe(true);
+    expect(ob.review).toBe('done');
+    expect(ob.amountStatus).toBe(out.amountStatus);
+    expect(ob.confirmNote).toBe(out.confirmNote);
+  });
+
+  test('the next due date to settle is the earliest unpaid one, and none for a cancelled bill', () => {
+    const base = seed();
+    expect(nextOpenDue(base, phone(base).id, TODAY)!.dueDate).toBe(DUE);
+    const paid = setOccurrenceStatus(base, phone(base).id, DUE, 'paid', { cents: 18040, date: DUE });
+    expect(nextOpenDue(paid, phone(base).id, TODAY)!.dueDate).toBe('2027-01-08');
+    const cancelled = base.obligations.find((o) => o.status === 'cancelled')!;
+    expect(nextOpenDue(base, cancelled.id, TODAY)).toBeUndefined();
   });
 });

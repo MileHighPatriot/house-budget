@@ -162,7 +162,7 @@ To stop: "Disconnect" in the same card tells the bank link service to forget the
 
 ## Paying a bill on another day, putting it off, or a payment plan
 
-For one due date of a bill: open it (the ⋯ button), then "Change when I pay".
+For one due date of a bill, tap "Change when I pay". It is on every bill: at the top of the form behind the ⋯ button, on each open item, on bills left out until confirmed, and at the top of the bill's own Edit form (where it applies to the next due date still to settle). Planning an open item counts it as still owed; for a bill that is not in the forecast, a switch in the sheet puts it in.
 
 - **Different day**: you will pay this one on another day, earlier or later.
 - **Put off**: you are choosing to pay this one late. Quick picks: one week, two weeks, the next payday.

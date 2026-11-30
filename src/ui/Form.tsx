@@ -37,6 +37,8 @@ export interface FormSpec {
   /** Return a message to show an error and keep the form open. */
   onSubmit: (values: Values) => string | void;
   actions?: FormAction[];
+  /** Buttons shown above the fields: the things people come here to do most. */
+  topActions?: FormAction[];
 }
 
 export const str = (v: Values[string] | undefined): string => (typeof v === 'string' ? v.trim() : '');
@@ -74,6 +76,15 @@ export function FormBody({ spec, onDone }: { spec: FormSpec; onDone: () => void 
     <form onSubmit={submit} noValidate>
       {spec.badge && <p className="note"><span className="badge badge-confirm">{spec.badge}</span></p>}
       {spec.note && <p className="note">{spec.note}</p>}
+      {spec.topActions && spec.topActions.length > 0 && (
+        <div className="btns" style={{ marginBottom: 12 }}>
+          {spec.topActions.map((a) => (
+            <button key={a.label} type="button" className="btn block" onClick={() => { a.run(); if (!a.keepOpen) onDone(); }}>
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
       {shown.map((f) =>
         f.type === 'toggle' ? (
           <button

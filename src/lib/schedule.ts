@@ -382,6 +382,12 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurren
   return out.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || b.amountCents - a.amountCents || a.name.localeCompare(b.name));
 }
 
+/** The earliest due date of a bill that is still to be settled (unpaid, or an open item), looking a year ahead. */
+export function nextOpenDue(data: AppData, obligationId: string, todayDate: ISODate): Occurrence | undefined {
+  return occurrences(data, addDays(todayDate, -800), addDays(todayDate, 400))
+    .find((o) => o.obligationId === obligationId && (o.status === 'unpaid' || o.status === 'open'));
+}
+
 /** The day a due date is listed under: the next planned payment while unpaid, otherwise the due date. */
 export const showDate = (occ: Occurrence): ISODate => (occ.status === 'unpaid' ? occ.payDate : occ.dueDate);
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { clearPlan, setPayDate, setPaymentPlan } from '../lib/actions';
+import { clearPlan, countAsOwed, setPayDate, setPaymentPlan } from '../lib/actions';
 import { addDays, fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { fmt, parseMoney } from '../lib/money';
 import { evenParts, MAX_PARTS, MIN_PARTS, PLAN_GAPS, planProblem, type PlanGap } from '../lib/plan';
@@ -37,6 +37,7 @@ function PlanSheet({ obligationId, dueDate }: { obligationId: string; dueDate: I
   const [gap, setGap] = useState<PlanGap>('two-weeks');
   const [rows, setRows] = useState<Row[]>(() => (occ?.plan?.parts ? toRows(occ.plan.parts) : []));
   const [error, setError] = useState('');
+  const [include, setInclude] = useState(true);
   if (!occ) return <p className="note">This due date is no longer on the list.</p>;
 
   const amountCents = occ.amountCents;
@@ -62,13 +63,13 @@ function PlanSheet({ obligationId, dueDate }: { obligationId: string; dueDate: I
     if (tab === 'plan') {
       const problem = rows.length ? planProblem(parts, amountCents) : 'Tap “Split evenly” to make the payments, then adjust them.';
       if (problem) return setError(problem);
-      ctx.update((d) => setPaymentPlan(d, obligationId, dueDate, parts, note, today));
+      ctx.update((d) => setPaymentPlan(countAsOwed(d, obligationId, dueDate, include), obligationId, dueDate, parts, note, today));
       ctx.toast('Payment plan saved');
     } else {
       if (!isDate(day)) return setError('Pick a date.');
       if (tab === 'put-off' && day <= dueDate) return setError(`Putting it off means a day after ${fmtDay(dueDate)}. Use “Different day” to pay earlier.`);
       if (day === dueDate) return setError('That is the due date already. Pick another day, or use “Back to the due date”.');
-      ctx.update((d) => setPayDate(d, obligationId, dueDate, tab, day, note));
+      ctx.update((d) => setPayDate(countAsOwed(d, obligationId, dueDate, include), obligationId, dueDate, tab, day, note));
       ctx.toast(tab === 'put-off' ? `Put off to ${fmtDay(day)}` : `Paying ${fmtDay(day)}`);
     }
     ctx.close();
@@ -164,6 +165,15 @@ function PlanSheet({ obligationId, dueDate }: { obligationId: string; dueDate: I
         <p className="note" data-testid="plan-late">
           This bill has a late fee of {fmt(late.feeCents)} after {fmtDay(late.date)}. The forecast does not add it for you.
         </p>
+      )}
+      {occ.status === 'open' && (
+        <p className="note" data-testid="plan-open">This is an open item. Saving a plan counts it as still owed.</p>
+      )}
+      {!occ.included && (
+        <button type="button" role="switch" className="switch" aria-checked={include} onClick={() => setInclude(!include)} data-testid="plan-include">
+          This bill is not in the forecast. Put it in when I save.
+          <i />
+        </button>
       )}
       {error && <p className="error" role="alert">{error}</p>}
       <button type="button" className="btn primary block" onClick={save}>Save</button>

@@ -10,7 +10,7 @@ import { nextGoalOrder } from '../lib/goals';
 import { fmt, toInput } from '../lib/money';
 import { archiveStream, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
 import {
-  allPay, amountOn, occurrences, payFor, type Occurrence, type PayOccurrence,
+  allPay, amountOn, nextOpenDue, occurrences, payFor, type Occurrence, type PayOccurrence,
 } from '../lib/schedule';
 import type {
   AmountStatus, AppData, FundedBy, Goal, IncomeStream, Obligation, OccurrenceStatus, Schedule, Transaction,
@@ -139,6 +139,8 @@ export function incomeSpec(ctx: Ctx, tx?: Transaction): FormSpec {
 
 export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
   const s = ob?.schedule;
+  // the next due date still to settle: where "change when I pay" applies
+  const next = ob ? nextOpenDue(ctx.data, ob.id, ctx.today) : undefined;
   const monthlyOrTwice = (v: Values) => v.sched !== 'once';
   const fields: Field[] = [
     { key: 'name', label: 'Name', type: 'text' },
@@ -235,6 +237,9 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       ctx.update((d) => upsert(d, 'obligations', next));
       ctx.toast(ob ? 'Bill saved' : 'Bill added');
     },
+    topActions: next
+      ? [{ label: `${next.plan ? 'Change the plan' : 'Change when I pay'} (due ${fmtDay(next.dueDate)})`, keepOpen: true, run: () => openPlan(ctx, next) }]
+      : undefined,
     actions: ob
       ? [
           {
@@ -315,8 +320,10 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
         );
       });
     },
-    actions: [
+    topActions: [
       { label: occ.plan ? 'Change the plan' : 'Change when I pay', keepOpen: true, run: () => openPlan(ctx, occ) },
+    ],
+    actions: [
       { label: 'Find match', keepOpen: true, run: () => openTargetMatch(ctx, { type: 'bill', obligationId: occ.obligationId, dueDate: occ.dueDate }) },
       { label: 'Edit the bill itself', keepOpen: true, run: () => ctx.openForm(billSpec(ctx, occ.obligation)) },
     ],
