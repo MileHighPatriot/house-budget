@@ -72,6 +72,19 @@ export class Syncer {
   }
 }
 
+/** How long a change may sit in the queue before the app mentions it. */
+export const QUIET_WAIT_MS = 4000;
+
+/**
+ * True while the only thing to say is "changes waiting" and sending is going fine.
+ * Every edit passes through this for a moment, so the app holds the message back
+ * unless it lasts. Offline, a sync problem or a choice to make is never held back.
+ */
+export function isRoutineWait(data: AppData, status: SyncStatus): boolean {
+  if (status.phase === 'offline' || status.phase === 'error') return false;
+  return waitingCount(data) > 0 && conflictCount(data) === 0;
+}
+
 /** "3 changes waiting to sync", and so on. Empty when there is nothing to say. */
 export function statusLine(data: AppData, status: SyncStatus): string {
   const waiting = waitingCount(data);

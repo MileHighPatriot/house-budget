@@ -7,7 +7,7 @@ import {
   conflictCount, enqueueAll, heldConflicts, linkHousehold, resolveConflicts, tableRecords, waitingCount,
 } from '../src/lib/remote/engine';
 import { fromRow, TABLES, toRow, type Rec, type Row } from '../src/lib/remote/rows';
-import { statusLine, Syncer } from '../src/lib/remote/syncer';
+import { isRoutineWait, statusLine, Syncer } from '../src/lib/remote/syncer';
 import { memoryStorage } from '../src/lib/storage';
 import { Store } from '../src/lib/store';
 import { contentKey, sameContent, shared, sharedSettings } from '../src/lib/sync';
@@ -198,6 +198,11 @@ describe('the outbox', () => {
     expect(a.syncer.getStatus().phase).toBe('offline');
     expect(waitingCount(a.data())).toBe(3);
     expect(statusLine(a.data(), a.syncer.getStatus())).toBe('Offline · 3 changes waiting to sync');
+    // offline is said straight away, never held back as a routine wait
+    expect(isRoutineWait(a.data(), a.syncer.getStatus())).toBe(false);
+    expect(isRoutineWait(a.data(), { phase: 'syncing' })).toBe(true);
+    expect(isRoutineWait(a.data(), { phase: 'idle' })).toBe(true);
+    expect(isRoutineWait(a.data(), { phase: 'error', error: 'x' })).toBe(false);
     // the edits are already in the cache
     expect(bill(a.data(), 'Rent').notes).toBe('second, again');
 
@@ -211,6 +216,7 @@ describe('the outbox', () => {
     expect(a.syncer.getStatus().phase).toBe('idle');
     expect(waitingCount(a.data())).toBe(0);
     expect(statusLine(a.data(), a.syncer.getStatus())).toBe('');
+    expect(isRoutineWait(a.data(), a.syncer.getStatus())).toBe(false);
     // sent in table order, one write per table
     expect(remote.calls.filter((c) => c.startsWith('upsert'))).toEqual(['upsert accounts 1', 'upsert obligations 1', 'upsert transactions 1']);
     await b.sync();
@@ -303,6 +309,8 @@ describe('two devices change the same record', () => {
     expect(conflictCount(b.data())).toBe(1);
     expect(waitingCount(b.data())).toBe(0);
     expect(statusLine(b.data(), b.syncer.getStatus())).toBe('1 change needs your choice');
+    // a choice to make is shown at once
+    expect(isRoutineWait(b.data(), b.syncer.getStatus())).toBe(false);
     // nothing was chosen: B still shows its own, the database still has A's
     expect(bill(b.data(), 'Rent').amountCents).toBe(222200);
     expect(remote.rows.get(`obligations/${rentId}`)?.amount_cents).toBe(111100);

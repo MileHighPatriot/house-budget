@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { today as todayNow } from './lib/dates';
 import { isEmpty } from './lib/empty';
 import { heldConflicts } from './lib/remote/engine';
-import { statusLine } from './lib/remote/syncer';
+import { isRoutineWait, QUIET_WAIT_MS, statusLine } from './lib/remote/syncer';
 import { deviceStorage } from './lib/storage';
 import { Store } from './lib/store';
 import { Categories } from './screens/Categories';
@@ -76,6 +76,15 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  // every edit waits a moment before it is sent: only mention it when it lasts
+  const routineWait = !!data && gate.kind === 'ready' && isRoutineWait(data, gate.status);
+  const [waitedLong, setWaitedLong] = useState(false);
+  useEffect(() => {
+    if (!routineWait) { setWaitedLong(false); return; }
+    const t = window.setTimeout(() => setWaitedLong(true), QUIET_WAIT_MS);
+    return () => window.clearTimeout(t);
+  }, [routineWait]);
+
   const go = useCallback((v: View) => { window.location.hash = `/${v}`; }, []);
   const close = useCallback(() => setSheet(null), []);
   const ctx = useMemo<Ctx | null>(
@@ -142,7 +151,7 @@ export function App() {
       </>
     );
   }
-  const syncLine = gate.kind === 'ready' ? statusLine(ctx.data, gate.status) : '';
+  const syncLine = gate.kind === 'ready' && !(routineWait && !waitedLong) ? statusLine(ctx.data, gate.status) : '';
   const held = gate.kind === 'ready' ? heldConflicts(ctx.data) : [];
 
   return (
