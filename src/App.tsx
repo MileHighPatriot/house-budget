@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import { today as todayNow } from './lib/dates';
 import { isEmpty } from './lib/empty';
 import { heldConflicts } from './lib/remote/engine';
+import { refreshBalances } from './lib/bank';
 import { isRoutineWait, QUIET_WAIT_MS, statusLine } from './lib/remote/syncer';
 import { deviceStorage } from './lib/storage';
 import { Store } from './lib/store';
@@ -84,6 +85,20 @@ export function App() {
     const t = window.setTimeout(() => setWaitedLong(true), QUIET_WAIT_MS);
     return () => window.clearTimeout(t);
   }, [routineWait]);
+
+  // a connected bank reports the balance: ask when the app opens or comes back to the front
+  const mainAccountId = data?.accounts[0]?.id;
+  const signedIn = gate.kind === 'ready';
+  useEffect(() => {
+    if (!signedIn || !mainAccountId) return;
+    const ask = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      void refreshBalances(mainAccountId).then((wrote) => { if (wrote) syncNow(); });
+    };
+    ask();
+    document.addEventListener('visibilitychange', ask);
+    return () => document.removeEventListener('visibilitychange', ask);
+  }, [signedIn, mainAccountId, syncNow]);
 
   const go = useCallback((v: View) => { window.location.hash = `/${v}`; }, []);
   const close = useCallback(() => setSheet(null), []);

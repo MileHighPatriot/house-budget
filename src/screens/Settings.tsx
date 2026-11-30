@@ -4,6 +4,7 @@ import { toInput } from '../lib/money';
 import { waitingCount } from '../lib/remote/engine';
 import { statusLine } from '../lib/remote/syncer';
 import { fmtInstant } from '../lib/sync';
+import { BankCard } from '../ui/BankCard';
 import { SyncCards } from '../ui/SyncCards';
 import { useApp } from '../ui/ctx';
 import { FormBody, money, str, type FormSpec } from '../ui/Form';
@@ -97,6 +98,7 @@ export function Settings() {
             </div>
           </section>
         )}
+        {ctx.session && <BankCard />}
         <SyncCards />
 
         <section className="card">

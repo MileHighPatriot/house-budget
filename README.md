@@ -138,6 +138,28 @@ node scripts/scrub-scan.mjs . dist --list ~/house-budget-private/starter-backup.
 
 It reads the private starter file to learn what must not appear (every dollar amount written four ways, every bill, merchant, paycheck, goal and person name, every match word, two fixed terms, and any run of 8 or more digits) and searches the folders for them. It prints `CLEAN` and exits 0, or lists each hit and exits 1. **Do not push unless it prints CLEAN.** The script itself holds no names and no amounts. `scripts/scrub-allow.json` lists the few ordinary long numbers that libraries put in the build (each with its reason).
 
+## Bank balances (optional)
+
+A bank can report the balance, so nobody types it in. It is off until the server side is set up, and the app works the same without it.
+
+How it works:
+
+- In Settings, "Connect a bank" opens the bank link service's own sign-in screen (Plaid). The app never sees a bank password or an account number.
+- The connection is kept on the server, in three tables that only the server function `house-budget-bank` can read (`supabase/sql/0002_bank_links.sql`). Signed-in people have no access to them, they are never synced to a device, and they are not in backups.
+- You tick which bank accounts make up your balance. Their total becomes the app's balance, with "as of" set to the time it was fetched.
+- Balances are fetched when the app opens or comes back to the front, at most once every ten minutes for the household, or when you tap "Refresh now". The new balance reaches every device through normal sync.
+- Cash accounts count what is available to spend. A card or loan counts as money owed.
+- Everything the app is shown has its digits masked in account names, and it only ever gets this project's own row ids.
+
+Setting it up, once:
+
+1. Apply `supabase/sql/0002_bank_links.sql` as an explicit script, the same way as the first one.
+2. In the Supabase dashboard, under Edge Functions, Secrets, add `PLAID_CLIENT_ID` and `PLAID_SECRET`. They are never put in this repo, in the app or in chat.
+3. Deploy the function: `npx supabase functions deploy house-budget-bank --no-verify-jwt --project-ref <ref>`. The function checks the sign-in itself. This uploads one function and changes nothing else in the project.
+4. In the app: Settings, Bank balances, Connect a bank. Then tick the accounts that count.
+
+To stop: "Disconnect" in the same card tells the bank link service to forget the connection and removes it from the server.
+
 ## Importing a bank CSV
 
 Settings > Import bank CSV, in four steps: pick the file, map the columns, preview, save. Nothing is saved before the last step.
@@ -211,9 +233,10 @@ Going out > All entries lists every entry and imported row, with filters for dat
 
 - Household money only.
 - Accounts are known by a nickname. The app and the database have no field for bank, card, loan or ticket numbers, and none may be added.
+- One exception, only if bank balances are switched on (see Bank balances): the server keeps the bank link service's connection token and its ids for the linked accounts, in tables no signed-in person and no device can read. They are never in the app, in sync, in a backup or in this repo.
 - Record ids are random UUIDs made by the app, never anything from a bank, and never contain 8 digits in a row.
 - Bank CSV imports keep only the date, amount, masked description and category. Account and card number columns cannot be mapped, and digit runs in descriptions are masked. The CSV file itself stays on the device it was picked on.
-- No analytics, no telemetry, and no fonts or scripts from other sites. The only network calls are to the app's own files and to the household's Supabase project.
+- No analytics, no telemetry, and no fonts or scripts from other sites. The only network calls are to the app's own files and to the household's Supabase project. The one exception: tapping "Connect a bank" loads the bank link service's sign-in screen from its own site, and only then.
 - No real figures or names in the repo, ever: tests use made-up households. Run the scrub scan before every push.
 - Never commit `.env` files, keys, certificates, backups or bank exports. `.gitignore` covers `.env*` (except `.env.example`), `*.csv` (except the made-up test fixtures), `exports/`, `backups/`, backup JSON, `*.pem` and `*.key`.
 - Only the project URL and the publishable key go in the app or in GitHub variables (see Keys).
