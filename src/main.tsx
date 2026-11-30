@@ -23,6 +23,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
         onVisible: (cb) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cb(); }),
         busy: () => Boolean(document.querySelector('[role="dialog"]')),
         reload: () => window.location.reload(),
+        lastReload: () => { try { return Number(sessionStorage.getItem('house-budget-reloaded')) || 0; } catch { return 0; } },
+        noteReload: (at) => { try { sessionStorage.setItem('house-budget-reloaded', String(at)); } catch { /* private window */ } },
       });
     }).catch(() => undefined);
   });

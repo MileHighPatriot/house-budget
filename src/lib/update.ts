@@ -16,7 +16,14 @@ export interface UpdateEnv {
   /** True while a sheet or form is open: reloading would lose what is being typed. */
   busy: () => boolean;
   reload: () => void;
+  /** When this device last reloaded for a new version (ms), and a way to note it. Guards against a reload loop. */
+  lastReload?: () => number;
+  noteReload?: (at: number) => void;
+  now?: () => number;
 }
+
+/** Never reload for a new version more often than this. */
+export const RELOAD_GAP_MS = 60_000;
 
 /**
  * Looks for a new version each time the app comes to the front, and reloads
@@ -29,7 +36,10 @@ export function watchForUpdate(env: UpdateEnv): void {
   let done = false;
   const apply = () => {
     if (!waiting || done || env.busy()) return;
+    const now = (env.now ?? Date.now)();
+    if (now - (env.lastReload?.() ?? 0) < RELOAD_GAP_MS) return; // just did: wait for the next time it comes to the front
     done = true;
+    env.noteReload?.(now);
     env.reload();
   };
   env.onNewVersion(() => {
