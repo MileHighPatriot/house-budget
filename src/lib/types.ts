@@ -129,6 +129,21 @@ export interface Obligation extends Stamped {
 
 export type OccurrenceStatus = 'unpaid' | 'paid' | 'paid-elsewhere' | 'skipped' | 'open';
 
+/** One payment of a payment plan. */
+export interface PlanPart {
+  date: ISODate;
+  amountCents: number;
+  /** Marked paid by hand. */
+  paid?: boolean;
+}
+
+/**
+ * How one due date will be paid when it is not simply "on the due date":
+ * moved = paying on a different day; put-off = deliberately paying late;
+ * plan = split into several payments.
+ */
+export type PlanKind = 'moved' | 'put-off' | 'plan';
+
 /** Stored only when a due date differs from the generated default. */
 export interface OccurrenceOverride extends Stamped {
   id: string;
@@ -142,6 +157,13 @@ export interface OccurrenceOverride extends Stamped {
   amountStatus?: AmountStatus;
   amountUnknown?: boolean;
   confirmNote?: string;
+  /** Set when this due date is being paid some other way than on the day. The due date itself never moves. */
+  planKind?: PlanKind;
+  /** moved and put-off: the day it will be paid. */
+  payDate?: ISODate;
+  /** plan: the payments, in date order. They add up to the amount for this due date. */
+  planParts?: PlanPart[];
+  planNote?: string;
 }
 
 export interface Goal extends Stamped {

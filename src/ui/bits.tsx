@@ -6,6 +6,7 @@ import { fmt } from '../lib/money';
 import { flagsFor, type Occurrence } from '../lib/schedule';
 import type { AmountStatus } from '../lib/types';
 import { useApp } from './ctx';
+import { planLine } from '../lib/plan';
 import { occurrenceSpec } from './forms';
 import { openTargetMatch } from './MatchSheets';
 
@@ -43,7 +44,8 @@ const STATUS_TEXT: Record<string, string> = {
 export function OccurrenceBadges({ occ }: { occ: Occurrence }) {
   const { today } = useApp();
   const f = flagsFor(occ, today);
-  const any = f.overdue || f.lateFeeComing || f.lateFeeLikely || f.confirm || f.estimate || occ.status !== 'unpaid' || occ.matchedRowIds.length > 0;
+  const planned = occ.status === 'unpaid' ? planLine(occ) : '';
+  const any = !!planned || f.overdue || f.lateFeeComing || f.lateFeeLikely || f.confirm || f.estimate || occ.status !== 'unpaid' || occ.matchedRowIds.length > 0;
   if (!any) return null;
   return (
     <div className="badges">
@@ -52,6 +54,7 @@ export function OccurrenceBadges({ occ }: { occ: Occurrence }) {
         <span className="badge badge-late">partly paid {fmt(occ.partlyPaidCents)} of {fmt(occ.amountCents)}</span>
       )}
       {occ.matchedRowIds.length > 0 && <span className="badge badge-paid">matched to {occ.matchedRowIds.length === 1 ? 'an imported row' : `${occ.matchedRowIds.length} imported rows`}</span>}
+      {planned && <span className="badge badge-late" data-plan={occ.plan?.kind}>{planned}</span>}
       {f.overdue && <span className="badge badge-overdue">overdue</span>}
       {f.lateFeeLikely && (
         <span className="badge badge-overdue">late fee likely +{fmt(f.lateFeeLikely.feeCents)}</span>
@@ -97,12 +100,13 @@ export function BillRow({ occ, showNote = false }: { occ: Occurrence; showNote?:
       <div className={`grow${occ.included ? '' : ' dim'}`} {...press} style={{ touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }}>
         <div className="item-name">{occ.name}</div>
         <div className="sub">
-          {fmtWeekday(occ.dueDate)}
+          {occ.plan && occ.status === 'unpaid' ? `due ${fmtWeekday(occ.dueDate)}` : fmtWeekday(occ.dueDate)}
           {occ.status === 'paid' && occ.paidDate ? ` · paid ${fmtDay(occ.paidDate)}` : ''}
           {occ.included ? '' : ' · not in forecast'}
         </div>
         <OccurrenceBadges occ={occ} />
         {showNote && occ.confirmNote && <div className="sub">{occ.confirmNote}</div>}
+        {showNote && occ.plan?.note && occ.status === 'unpaid' && <div className="sub">{occ.plan.note}</div>}
       </div>
       <div className="amount">{amountText(occ)}</div>
       <button type="button" className="more" aria-label={`More for ${occ.name}, due ${fmtDay(occ.dueDate)}`} onClick={menu}>

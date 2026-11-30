@@ -160,6 +160,25 @@ Setting it up, once:
 
 To stop: "Disconnect" in the same card tells the bank link service to forget the connection and removes it from the server.
 
+## Paying a bill on another day, putting it off, or a payment plan
+
+For one due date of a bill: open it (the ⋯ button), then "Change when I pay".
+
+- **Different day**: you will pay this one on another day, earlier or later.
+- **Put off**: you are choosing to pay this one late. Quick picks: one week, two weeks, the next payday.
+- **Payment plan**: split this one into 2 to 12 payments. "Split evenly" fills them in (weekly, every two weeks or monthly) and each date and amount can be changed. The payments must add up to the bill. Tick a payment when it is paid; the last tick marks the bill paid.
+
+What it does:
+
+- The due date itself never moves. The bill is listed under the day it will be paid, with a badge such as "put off to Dec 18" or "payment plan: 1 of 3 paid, next $60.13 Dec 22".
+- The forecast takes the money out on the planned day, or each payment on its own day. The total is the same, so the forecast ends in the same place.
+- A put-off bill is "overdue" only once the planned day has passed. Late fee warnings still go by the due date, and the forecast does not add a late fee for you.
+- Imported bank rows are suggested as matches around the planned days as well as the due date.
+- It applies to that one due date only. To move a bill for good, edit the bill itself. Estimate and confirm marks are not touched, and nothing is marked paid for you.
+- "Back to the due date" removes the plan.
+
+The database columns for this are in `supabase/sql/0003_bill_plans.sql`.
+
 ## Importing a bank CSV
 
 Settings > Import bank CSV, in four steps: pick the file, map the columns, preview, save. Nothing is saved before the last step.

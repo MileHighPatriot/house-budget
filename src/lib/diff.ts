@@ -27,6 +27,7 @@ const NAMES: Record<string, string> = {
   includeInForecast: 'In the forecast', amountStatus: 'Amount is', 'target.type': 'Matched to a',
   'target.obligationId': 'Matched bill', 'target.dueDate': 'Matched due date', 'target.streamId': 'Matched paycheck',
   'target.datedDate': 'Matched payday', keepManual: 'Keep the hand-entered amount', dedupeKey: 'Import key',
+  planKind: 'How it is being paid', payDate: 'Paying on', planParts: 'Payments', planNote: 'Plan note',
 };
 
 function labelFor(path: string): string {

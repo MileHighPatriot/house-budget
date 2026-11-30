@@ -91,6 +91,11 @@ describe('rows', () => {
       const body = new RegExp(`create table house_budget\\.${spec.name} \\(([\\s\\S]*?)\\n\\);`).exec(sql)?.[1];
       expect(body, spec.name).toBeTruthy();
       const columns = new Set(body!.split('\n').map((line) => line.trim().split(' ')[0]));
+      // columns added by later scripts
+      for (const later of ['supabase/sql/0003_bill_plans.sql']) {
+        const added = new RegExp(`alter table house_budget\\.${spec.name}\\n([\\s\\S]*?);`).exec(readFileSync(later, 'utf8'))?.[1] ?? '';
+        for (const m of added.matchAll(/add column ([a-z_]+)/g)) columns.add(m[1]);
+      }
       const sample = toRow(table, { id: 'x' } as Rec, 'h');
       for (const column of Object.keys(sample)) expect(columns.has(column), `${spec.name}.${column}`).toBe(true);
       for (const column of ['id', 'household_id', 'updated_at', 'updated_by', 'server_updated_at', 'deleted_at']) expect(columns.has(column), `${spec.name}.${column}`).toBe(true);
@@ -112,6 +117,12 @@ describe('rows', () => {
     expect(rls).toMatch(/raise exception 'RLS TEST: % passed/);
     expect(rls.split('\n').filter((l) => !l.trim().startsWith('--')).join('\n')).not.toMatch(/\bpublic\.|\bcommit\b|insert into auth|update auth|delete from auth/);
     expect(sql).toMatch(/\nbegin;\n[\s\S]*\ncommit;\s*$/);
+    // later scripts keep to the same rules
+    const later = readFileSync('supabase/sql/0003_bill_plans.sql', 'utf8');
+    const laterCode = later.split('\n').filter((line) => !line.trim().startsWith('--')).join('\n');
+    expect(laterCode).not.toMatch(/\bpublic\.|\b(drop|truncate|delete from|update [a-z_.]+ set)\b/i);
+    expect(laterCode).not.toMatch(/alter table (?!house_budget\.)/);
+    expect(later).toMatch(/\nbegin;\n[\s\S]*\ncommit;\s*$/);
   });
 });
 

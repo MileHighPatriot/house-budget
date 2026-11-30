@@ -6,7 +6,7 @@ import {
 } from '../lib/dates';
 import { horizonEnd } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
-import { flagsFor, occurrences, type Occurrence } from '../lib/schedule';
+import { flagsFor, occurrences, showDate, showDates, type Occurrence } from '../lib/schedule';
 import type { Obligation, Schedule } from '../lib/types';
 import { BillRow, Confirm, Estimate } from '../ui/bits';
 import { useApp } from '../ui/ctx';
@@ -112,7 +112,8 @@ function Timeline({ list }: { list: Occurrence[] }) {
   const { today } = useApp();
   const groups = new Map<string, Occurrence[]>();
   for (const o of list) {
-    const key = o.status === 'unpaid' && o.dueDate < today ? 'overdue' : weekStart(o.dueDate);
+    // a bill with a plan is listed under the day it will be paid
+    const key = o.status === 'unpaid' && showDate(o) < today ? 'overdue' : weekStart(showDate(o));
     groups.set(key, [...(groups.get(key) ?? []), o]);
   }
   const keys = [...groups.keys()].sort((a, b) => (a === 'overdue' ? -1 : b === 'overdue' ? 1 : a.localeCompare(b)));
@@ -121,7 +122,7 @@ function Timeline({ list }: { list: Occurrence[] }) {
   return (
     <div data-testid="timeline">
       {keys.map((key) => {
-        const rows = groups.get(key)!;
+        const rows = [...groups.get(key)!].sort((a, b) => showDate(a).localeCompare(showDate(b)));
         const unpaid = rows.filter((o) => o.status === 'unpaid' && o.included).reduce((s, o) => s + o.amountCents, 0);
         const title =
           key === 'overdue' ? 'Overdue' : key === thisWeek ? 'This week' : `Week of ${fmtDay(key)}`;
@@ -150,7 +151,12 @@ function Month({ list }: { list: Occurrence[] }) {
   const [y, m] = month.split('-').map(Number);
   const lead = weekday(monthStart(month));
   const days = Array.from({ length: daysInMonth(y, m) }, (_, i) => makeDate(y, m, i + 1));
-  const on = (d: string) => list.filter((o) => o.dueDate === d);
+  const on = (d: string) => list.filter((o) => showDates(o).includes(d));
+  // what leaves the account that day: one payment of a plan, not the whole bill
+  const owedOn = (o: Occurrence, d: string) => {
+    const due = o.payments.filter((p) => p.date === d).reduce((s, p) => s + p.cents, 0);
+    return due || o.amountCents;
+  };
   const pickedRows = on(picked);
   const move = (n: number) => {
     const next = addMonths(month, n);
@@ -169,7 +175,7 @@ function Month({ list }: { list: Occurrence[] }) {
         {Array.from({ length: lead }, (_, i) => <div key={`e${i}`} className="empty" />)}
         {days.map((d) => {
           const rows = on(d);
-          const unpaid = rows.filter((o) => o.status === 'unpaid').reduce((s, o) => s + o.amountCents, 0);
+          const unpaid = rows.filter((o) => o.status === 'unpaid').reduce((s, o) => s + owedOn(o, d), 0);
           const overdue = rows.some((o) => flagsFor(o, today).overdue);
           return (
             <button
@@ -218,7 +224,7 @@ export function Due() {
   // Bills in the forecast, plus one-time items even while they are left out.
   const shown = all.filter((o) => o.status !== 'open' && (o.included || o.obligation.schedule.type === 'once') && matches(o));
   const end = horizonEnd(data, today);
-  const timeline = shown.filter((o) => o.dueDate <= end && (o.dueDate >= weekStart(today) || o.status === 'unpaid'));
+  const timeline = shown.filter((o) => showDate(o) <= end && (showDate(o) >= weekStart(today) || o.status === 'unpaid'));
 
   return (
     <div className="grid two">

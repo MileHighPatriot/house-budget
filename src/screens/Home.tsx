@@ -1,7 +1,7 @@
 import { addDays, fmtAsOf, fmtDay, fmtFull, fmtWeekday } from '../lib/dates';
 import { firstShortfall, forecast } from '../lib/forecast';
 import { fmt, fmtSigned } from '../lib/money';
-import { occurrences } from '../lib/schedule';
+import { occurrences, showDate } from '../lib/schedule';
 import { BalanceChart } from '../ui/BalanceChart';
 import { BillRow, Estimate, GoalBars, SeedCaption } from '../ui/bits';
 import { useApp } from '../ui/ctx';
@@ -59,6 +59,7 @@ export function Home() {
   const end = days[days.length - 1];
   const bills = occurrences(data, addDays(today, -800), addDays(today, 60))
     .filter((o) => o.included && o.status === 'unpaid')
+    .sort((a, b) => showDate(a).localeCompare(showDate(b)))
     .slice(0, 5);
   const snap = data.snapshot;
   return (

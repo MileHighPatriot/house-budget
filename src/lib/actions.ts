@@ -2,7 +2,7 @@
 
 import { namedUuid, randomUuid } from './uuid';
 import type {
-  AppData, ISODate, OccurrenceOverride, OccurrenceStatus, PayOverride,
+  AppData, ISODate, OccurrenceOverride, OccurrenceStatus, PayOverride, PlanPart,
 } from './types';
 
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
@@ -34,7 +34,8 @@ export function seedIds(): () => string {
 /** An override that says nothing beyond the default can be dropped. */
 const isDefault = (o: OccurrenceOverride): boolean =>
   o.status === 'unpaid' && o.amountCents === undefined && o.confirmNote === undefined &&
-  o.amountStatus === undefined && o.amountUnknown === undefined;
+  o.amountStatus === undefined && o.amountUnknown === undefined &&
+  o.planKind === undefined && o.payDate === undefined && o.planParts === undefined && o.planNote === undefined;
 
 export function patchOccurrence(
   data: AppData, obligationId: string, dueDate: ISODate,
@@ -68,6 +69,67 @@ export const stillOwed = (data: AppData, obligationId: string, dueDate: ISODate)
 
 export const paidElsewhere = (data: AppData, obligationId: string, dueDate: ISODate): AppData =>
   patchOccurrence(data, obligationId, dueDate, { status: 'paid-elsewhere', confirmNote: '' }, ['paidCents', 'paidDate']);
+
+// --- paying a bill some other way than on its due date ---
+
+type PlanKey = 'planKind' | 'payDate' | 'planParts' | 'planNote';
+
+/** Pay this one due date on another day: 'moved' for a different day, 'put-off' for deliberately late. */
+export function setPayDate(
+  data: AppData, obligationId: string, dueDate: ISODate, kind: 'moved' | 'put-off', payDate: ISODate, note = '',
+): AppData {
+  const planNote = note.trim();
+  const clear: PlanKey[] = planNote ? ['planParts'] : ['planParts', 'planNote'];
+  return patchOccurrence(data, obligationId, dueDate, { planKind: kind, payDate, ...(planNote ? { planNote } : {}) }, clear);
+}
+
+/**
+ * Split this one due date into several payments, kept in date order.
+ * Payments can be ticked as paid: all ticked makes the due date paid, and
+ * unticking one of a fully paid plan makes it unpaid again.
+ */
+export function setPaymentPlan(
+  data: AppData, obligationId: string, dueDate: ISODate, parts: PlanPart[], note: string, today: ISODate,
+): AppData {
+  const existing = data.occurrenceOverrides.find((o) => o.obligationId === obligationId && o.dueDate === dueDate);
+  const planNote = note.trim();
+  const planParts = [...parts].sort((a, b) => a.date.localeCompare(b.date));
+  const clear: (PlanKey | 'paidCents' | 'paidDate')[] = planNote ? ['payDate'] : ['payDate', 'planNote'];
+  const plan = { planKind: 'plan' as const, planParts, ...(planNote ? { planNote } : {}) };
+  if (planParts.every((part) => part.paid)) {
+    const total = planParts.reduce((sum, part) => sum + part.amountCents, 0);
+    return patchOccurrence(data, obligationId, dueDate, { ...plan, status: 'paid', paidCents: total, paidDate: existing?.paidDate ?? today }, clear);
+  }
+  const wasPaidByPlan = existing?.status === 'paid' && !!existing.planParts?.length && existing.planParts.every((part) => part.paid);
+  return wasPaidByPlan
+    ? patchOccurrence(data, obligationId, dueDate, { ...plan, status: 'unpaid' }, [...clear, 'paidCents', 'paidDate'])
+    : patchOccurrence(data, obligationId, dueDate, plan, clear);
+}
+
+/** Back to the normal due date. What was paid stays paid. */
+export const clearPlan = (data: AppData, obligationId: string, dueDate: ISODate): AppData =>
+  patchOccurrence(data, obligationId, dueDate, {}, ['planKind', 'payDate', 'planParts', 'planNote']);
+
+/**
+ * Mark one payment of a plan paid, or not paid. When the last one is paid the
+ * due date itself becomes paid; taking one back makes it unpaid again.
+ */
+export function setPartPaid(
+  data: AppData, obligationId: string, dueDate: ISODate, index: number, paid: boolean, today: ISODate,
+): AppData {
+  const existing = data.occurrenceOverrides.find((o) => o.obligationId === obligationId && o.dueDate === dueDate);
+  if (!existing?.planParts?.[index]) return data;
+  const planParts: PlanPart[] = existing.planParts.map((part, i) =>
+    i !== index ? part : paid ? { date: part.date, amountCents: part.amountCents, paid: true } : { date: part.date, amountCents: part.amountCents },
+  );
+  if (planParts.every((part) => part.paid)) {
+    const total = planParts.reduce((sum, part) => sum + part.amountCents, 0);
+    return patchOccurrence(data, obligationId, dueDate, { planParts, status: 'paid', paidCents: total, paidDate: today });
+  }
+  return existing.status === 'paid'
+    ? patchOccurrence(data, obligationId, dueDate, { planParts, status: 'unpaid' }, ['paidCents', 'paidDate'])
+    : patchOccurrence(data, obligationId, dueDate, { planParts });
+}
 
 export function patchPay(
   data: AppData, streamId: string, datedDate: ISODate,

@@ -83,6 +83,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
       ['obligationId', 'obligation_id', 'uuid'], ['dueDate', 'due_date', 'date'], ['status', 'status', 'text'], ['paidCents', 'paid_cents', 'int'],
       ['paidDate', 'paid_date', 'date'], ['amountCents', 'amount_cents', 'int'], ['amountStatus', 'amount_status', 'text'],
       ['amountUnknown', 'amount_unknown', 'bool'], ['confirmNote', 'confirm_note', 'text'],
+      ['planKind', 'plan_kind', 'text'], ['payDate', 'pay_date', 'date'], ['planParts', 'plan_parts', 'json'], ['planNote', 'plan_note', 'text'],
     ],
   },
   goals: {

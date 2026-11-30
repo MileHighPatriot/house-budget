@@ -36,7 +36,8 @@ export const horizonEnd = (data: AppData, todayDate: ISODate): ISODate =>
  * Starts from the balance on its as-of date and walks to the horizon.
  * - Pay is added on its land date (actual if landed, planned otherwise). Pay
  *   landing on or before the as-of date is already in the balance.
- * - Included, unpaid bills are subtracted on their due date. Bills due on the
+ * - Included, unpaid bills are subtracted on the day they will be paid: the due
+ *   date, or the chosen day or payment-plan days when that due date has a plan. Bills due on the
  *   as-of date are subtracted that day. Unpaid bills from before the as-of
  *   date (marked "still owed") are also subtracted that first day.
  * - Everyday spending, if on, comes out each day after the as-of date.
@@ -47,20 +48,26 @@ export function forecast(data: AppData, todayDate: ISODate): ForecastDay[] {
   const { cushionCents, includeEveryday, everydayDailyCents } = data.settings;
 
   const outsByDay = new Map<ISODate, DayOut[]>();
-  for (const occ of occurrences(data, addDays(start, -800), end)) {
-    if (!countsInForecast(occ) || occ.remainingCents === 0) continue;
-    const day = occ.dueDate < start ? start : occ.dueDate;
-    const list = outsByDay.get(day) ?? [];
-    list.push({
-      label: occ.partlyPaidCents ? `${occ.name} (rest)` : occ.name,
-      cents: occ.remainingCents,
-      dueDate: occ.dueDate,
-      obligationId: occ.obligationId,
-      lateDate: occ.lateDate,
-      lateFeeCents: occ.lateFeeCents,
-      carried: occ.dueDate < start,
-    });
-    outsByDay.set(day, list);
+  // a bill due just past the horizon may be paid early, inside it
+  for (const occ of occurrences(data, addDays(start, -800), addDays(end, 62))) {
+    if (!countsInForecast(occ)) continue;
+    for (const payment of occ.payments) {
+      if (payment.date > end) continue;
+      const day = payment.date < start ? start : payment.date;
+      const list = outsByDay.get(day) ?? [];
+      list.push({
+        label: payment.part
+          ? `${occ.name} (payment ${payment.part.index} of ${payment.part.of})`
+          : occ.partlyPaidCents ? `${occ.name} (rest)` : occ.name,
+        cents: payment.cents,
+        dueDate: occ.dueDate,
+        obligationId: occ.obligationId,
+        lateDate: occ.lateDate,
+        lateFeeCents: occ.lateFeeCents,
+        carried: payment.date < start,
+      });
+      outsByDay.set(day, list);
+    }
   }
 
   const insByDay = new Map<ISODate, DayIn[]>();

@@ -17,6 +17,7 @@ import type {
 } from '../lib/types';
 import type { Ctx } from './ctx';
 import { openTargetMatch } from './MatchSheets';
+import { openPlan } from './PlanSheet';
 import { money, str, type Field, type FormSpec, type Values } from './Form';
 
 const STATUS_OPTIONS = [
@@ -315,6 +316,7 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
       });
     },
     actions: [
+      { label: occ.plan ? 'Change the plan' : 'Change when I pay', keepOpen: true, run: () => openPlan(ctx, occ) },
       { label: 'Find match', keepOpen: true, run: () => openTargetMatch(ctx, { type: 'bill', obligationId: occ.obligationId, dueDate: occ.dueDate }) },
       { label: 'Edit the bill itself', keepOpen: true, run: () => ctx.openForm(billSpec(ctx, occ.obligation)) },
     ],

@@ -4,7 +4,7 @@
 import { addDays, clampedDate, diffDays, parts } from './dates';
 import type {
   AmountStatus, AppData, IncomeStream, ISODate, Obligation, OccurrenceOverride,
-  OccurrenceStatus, Owner, PayOverride, PayStatus, Schedule, Transaction,
+  OccurrenceStatus, Owner, PayOverride, PayStatus, PlanKind, PlanPart, Schedule, Transaction,
 } from './types';
 
 /** The imported rows matched to one due date or one payday. */
@@ -240,6 +240,69 @@ export interface Occurrence extends Amount {
   remainingCents: number;
   /** The status as stored, before matches were applied. */
   storedStatus: OccurrenceStatus;
+  /** Set when this due date is being paid some other way than on the day. */
+  plan?: OccurrencePlan;
+  /** The payments still to make, in date order. Empty when nothing is owed. One entry unless there is a payment plan. */
+  payments: Payment[];
+  /** The day the next payment is expected to leave the account. The due date when there is no plan. */
+  payDate: ISODate;
+}
+
+export interface Payment {
+  date: ISODate;
+  cents: number;
+  /** "2 of 3" for a payment plan. */
+  part?: { index: number; of: number };
+}
+
+export interface PlanPartState extends PlanPart {
+  /** How much of this payment is covered so far. */
+  coveredCents: number;
+  done: boolean;
+}
+
+export interface OccurrencePlan {
+  kind: PlanKind;
+  note?: string;
+  /** moved and put-off: the chosen day. */
+  payDate?: ISODate;
+  /** plan: every payment, with what has been covered. */
+  parts?: PlanPartState[];
+}
+
+/**
+ * A payment ticked by hand is covered. Money from matched rows beyond what is
+ * ticked is taken off the open payments in date order. Whatever the payments
+ * do not account for (the amount was changed after the plan was made) lands
+ * on the last payment still open, so the total owed is exact.
+ */
+function planPayments(parts: PlanPart[], paidCents: number, remainingCents: number): { states: PlanPartState[]; payments: Payment[] } {
+  const ticked = parts.filter((p) => p.paid).reduce((sum, p) => sum + p.amountCents, 0);
+  let credit = Math.max(0, paidCents - ticked);
+  const states: PlanPartState[] = parts.map((part) => {
+    const coveredCents = part.paid ? part.amountCents : Math.min(part.amountCents, credit);
+    if (!part.paid) credit -= coveredCents;
+    return { ...part, coveredCents, done: coveredCents >= part.amountCents };
+  });
+  const payments: Payment[] = states
+    .map((s, i) => ({ date: s.date, cents: s.amountCents - s.coveredCents, part: { index: i + 1, of: parts.length } }))
+    .filter((p) => p.cents > 0);
+  const off = remainingCents - payments.reduce((sum, p) => sum + p.cents, 0);
+  if (off !== 0 && remainingCents > 0) {
+    if (payments.length === 0) {
+      const last = parts[parts.length - 1];
+      payments.push({ date: last.date, cents: remainingCents, part: { index: parts.length, of: parts.length } });
+    } else {
+      // take a shortfall off the last payments first, so none goes below zero
+      let left = off;
+      for (let i = payments.length - 1; i >= 0 && left !== 0; i--) {
+        const next = Math.max(0, payments[i].cents + left);
+        left -= next - payments[i].cents;
+        payments[i] = { ...payments[i], cents: next };
+      }
+    }
+  }
+  return { states, payments: remainingCents > 0 ? payments.filter((p) => p.cents > 0) : [] };
 }
 
 function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link): Occurrence {
@@ -250,12 +313,31 @@ function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverrid
   // Matched rows pay the bill: fully when they reach the amount (within tolerance), partly otherwise.
   const matched = link?.cents ?? 0;
   const covered = !!link && matched >= amountCents - billTolerance(ob, amountCents);
-  const partly = !!link && !covered;
+  // A payment plan also counts the payments ticked by hand. Never both: the larger of the two.
+  const ticked = (o?.planParts ?? []).filter((p) => p.paid).reduce((sum, p) => sum + p.amountCents, 0);
+  const paidSoFar = Math.max(matched, o?.planKind === 'plan' ? ticked : 0);
+  const partly = !covered && paidSoFar > 0 && (!!link || storedStatus === 'unpaid');
+  const status: OccurrenceStatus = covered ? 'paid' : partly ? 'unpaid' : storedStatus;
+  const remainingCents = covered ? 0 : Math.max(0, amountCents - paidSoFar);
+  const owing = status === 'unpaid' && remainingCents > 0;
+  let plan: OccurrencePlan | undefined;
+  let payments: Payment[] = owing ? [{ date: dueDate, cents: remainingCents }] : [];
+  if (o?.planKind === 'plan' && o.planParts?.length) {
+    const made = planPayments(o.planParts, paidSoFar, owing ? remainingCents : 0);
+    plan = { kind: 'plan', note: o.planNote, parts: made.states };
+    payments = made.payments;
+  } else if ((o?.planKind === 'moved' || o?.planKind === 'put-off') && o.payDate) {
+    plan = { kind: o.planKind, note: o.planNote, payDate: o.payDate };
+    payments = owing ? [{ date: o.payDate, cents: remainingCents }] : [];
+  }
   return {
+    plan,
+    payments,
+    payDate: payments[0]?.date ?? (plan?.payDate ?? dueDate),
     obligationId: ob.id,
     name: ob.name,
     dueDate,
-    status: covered ? 'paid' : partly ? 'unpaid' : storedStatus,
+    status,
     amountCents,
     amountStatus: o?.amountStatus ?? base.amountStatus,
     amountUnknown: o ? (o.amountUnknown ?? (o.amountCents === undefined && base.amountUnknown)) : base.amountUnknown,
@@ -264,8 +346,8 @@ function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverrid
     paidDate: covered ? link!.lastDate : o?.paidDate,
     matchedRowIds: link?.rows.map((r) => r.id) ?? [],
     matchedCents: matched,
-    ...(partly ? { partlyPaidCents: matched } : {}),
-    remainingCents: covered ? 0 : Math.max(0, amountCents - matched),
+    ...(partly ? { partlyPaidCents: paidSoFar } : {}),
+    remainingCents,
     storedStatus,
     lateDate,
     lateFeeCents: lateDate ? ob.lateFeeCents : undefined,
@@ -300,6 +382,13 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurren
   return out.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || b.amountCents - a.amountCents || a.name.localeCompare(b.name));
 }
 
+/** The day a due date is listed under: the next planned payment while unpaid, otherwise the due date. */
+export const showDate = (occ: Occurrence): ISODate => (occ.status === 'unpaid' ? occ.payDate : occ.dueDate);
+
+/** Every day a due date appears on a calendar: each payment still to make, or the due date. */
+export const showDates = (occ: Occurrence): ISODate[] =>
+  occ.status === 'unpaid' && occ.payments.length ? [...new Set(occ.payments.map((p) => p.date))] : [occ.dueDate];
+
 /** Still expected to come out of the account. */
 export const countsInForecast = (occ: Occurrence): boolean => occ.included && occ.status === 'unpaid';
 
@@ -320,7 +409,8 @@ export interface Flags {
 /** Badges for one due date. "Late fee coming" shows from two weeks before the due date. */
 export function flagsFor(occ: Occurrence, todayDate: ISODate): Flags {
   const unpaid = occ.status === 'unpaid';
-  const overdue = unpaid && occ.dueDate < todayDate;
+  // with a plan, "overdue" means the planned day has passed, not the due date
+  const overdue = unpaid && occ.payDate < todayDate;
   const flags: Flags = {
     overdue,
     estimate: occ.amountStatus === 'estimate',

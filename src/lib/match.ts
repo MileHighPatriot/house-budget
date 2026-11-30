@@ -65,7 +65,9 @@ function billSuggestions(data: AppData, row: Transaction): Suggestion[] {
     const before = ob.matchDaysBefore ?? DAYS_BEFORE;
     const after = ob.matchDaysAfter ?? DAYS_AFTER;
     const gap = diffDays(row.date, occ.dueDate); // positive = after the due date
-    if (gap < -before || gap > after) continue;
+    // a bill being paid on other days is looked for around those days too
+    const days = [occ.dueDate, ...(occ.plan?.payDate ? [occ.plan.payDate] : []), ...(occ.plan?.parts ?? []).map((part) => part.date)];
+    if (!days.some((day) => { const g = diffDays(row.date, day); return g >= -before && g <= after; })) continue;
     const owed = occ.remainingCents;
     const tolerance = billTolerance(ob, occ.amountCents);
     const wordHit = hasWord(ob.matchWords, text);
