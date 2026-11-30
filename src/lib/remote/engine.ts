@@ -290,9 +290,36 @@ export function applyPulled(data: AppData, table: SyncTable, rows: Row[]): AppDa
   return cursor === out.remote.cursors[table] ? out : { ...out, remote: { ...out.remote, cursors: { ...out.remote.cursors, [table]: cursor } } };
 }
 
+/**
+ * Goes up whenever a table gains columns. A device that pulled a row with an
+ * older copy of the app read it without the new columns and marked it as
+ * seen, so the new fields would never arrive. Each step names the tables to
+ * read again from the start.
+ */
+export const ROW_LEVEL = 1;
+const REREAD: SyncTable[][] = [
+  ['occurrenceOverrides'], // 1: how a bill is being paid (another day, put off, payment plan)
+];
+
+/** Forgets what this device has seen of the tables that gained columns, so the next pull reads them in full. */
+export function rereadAfterUpgrade(data: AppData): AppData {
+  const level = data.remote.level ?? 0;
+  if (level >= ROW_LEVEL) return data;
+  const tables = new Set(REREAD.slice(level).flat());
+  const waiting = new Set(data.remote.outbox.map((e) => versionKey(e.table, e.id)));
+  const cursors = { ...data.remote.cursors };
+  for (const table of tables) delete cursors[table];
+  // a record with a waiting edit keeps its version: the outbox settles it against the database
+  const versions = Object.fromEntries(
+    Object.entries(data.remote.versions).filter(([key]) => waiting.has(key) || !tables.has(key.split('/')[0] as SyncTable)),
+  );
+  return { ...data, remote: { ...data.remote, cursors, versions, level: ROW_LEVEL } };
+}
+
 /** Pulls what changed in the database since the last pull. Returns how many rows came back. */
 export async function pullChanges(io: DataIO, remote: Remote): Promise<number> {
   let count = 0;
+  if ((io.get().remote.level ?? 0) < ROW_LEVEL) io.apply(rereadAfterUpgrade);
   for (const table of SYNC_TABLES) {
     if (!io.get().remote.householdId) return count;
     const rows = await remote.changedSince(table, io.get().remote.cursors[table]);

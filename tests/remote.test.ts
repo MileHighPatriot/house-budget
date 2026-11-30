@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { randomId, remove, setOccurrenceStatus, upsert } from '../src/lib/actions';
+import { randomId, remove, setOccurrenceStatus, setPayDate, upsert } from '../src/lib/actions';
 import { parseBackup } from '../src/lib/backup';
 import { emptyData } from '../src/lib/empty';
 import {
@@ -192,6 +192,45 @@ describe('edits travel', () => {
     await settle(b, a);
     expect(a.data().goals.find((g) => g.id === goal.id)?.name).toBe('Back again');
     expect(a.data().tombstones.some((t) => t.id === goal.id)).toBe(false);
+  });
+});
+
+describe('a device that read a row with an older copy of the app', () => {
+  const DUE = '2026-12-01';
+  const plan = (d: AppData, rentId: string) => d.occurrenceOverrides.find((o) => o.obligationId === rentId && o.dueDate === DUE);
+  test('reads the table again after the app is updated, so the new fields arrive', async () => {
+    const { a, b } = await household();
+    const rent = bill(a.data(), 'Rent');
+    a.update((d) => setPayDate(d, rent.id, '2026-12-01', 'put-off', '2026-12-15'));
+    await a.sync();
+    await b.sync();
+    // what the older app left behind: the row marked as seen, the new fields dropped
+    b.store.applyRemote((d) => {
+      const { level: _level, ...remote } = d.remote;
+      return {
+        ...d, remote,
+        occurrenceOverrides: d.occurrenceOverrides.map(({ planKind: _k, payDate: _p, ...rest }) => rest),
+      } as AppData;
+    });
+    expect(plan(b.data(), rent.id)?.payDate).toBeUndefined();
+    await b.sync();
+    expect(plan(b.data(), rent.id)).toMatchObject({ planKind: 'put-off', payDate: '2026-12-15' });
+    expect(waitingCount(b.data())).toBe(0);
+    // and it stays put on the first device
+    await a.sync();
+    expect(plan(a.data(), rent.id)).toMatchObject({ planKind: 'put-off', payDate: '2026-12-15' });
+  });
+
+  test('a record with an edit waiting is left for the outbox', async () => {
+    const { a, b } = await household();
+    const rent = bill(a.data(), 'Rent');
+    a.update((d) => setPayDate(d, rent.id, '2026-12-01', 'put-off', '2026-12-15'));
+    await settle(a, b);
+    b.store.applyRemote((d) => { const { level: _level, ...remote } = d.remote; return { ...d, remote } as AppData; });
+    b.update((d) => setPayDate(d, rent.id, '2026-12-01', 'put-off', '2026-12-20'));
+    await settle(b, a);
+    expect(plan(a.data(), rent.id)?.payDate).toBe('2026-12-20');
+    expect(conflictCount(b.data())).toBe(0);
   });
 });
 

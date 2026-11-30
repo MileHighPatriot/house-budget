@@ -360,6 +360,8 @@ export interface RemoteState {
   outbox: OutboxEntry[];
   /** Names of the household's devices, by id. */
   devices: Record<string, string>;
+  /** Which columns this device's cached rows were read with (see ROW_LEVEL). */
+  level?: number;
 }
 
 export interface SyncState {
