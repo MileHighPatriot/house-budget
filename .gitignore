@@ -27,3 +27,6 @@ certs/
 *.log
 .env*
 !.env.example
+
+# Supabase tool working files
+supabase/.temp/
