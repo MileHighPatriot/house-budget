@@ -41,7 +41,9 @@ function PayRow({ pay }: { pay: PayOccurrence }) {
       </div>
       <div className="right">
         <div className="amount">{fmt(pay.cents)}</div>
-        {landed ? <span className="badge badge-paid">landed</span> : pay.amountStatus === 'estimate' && pay.status === 'expected' ? <Estimate /> : null}
+        {landed ? <span className="badge badge-paid">landed</span>
+          : pay.ownAmount ? <span className="badge badge-confirm" data-own>set for this check</span>
+          : pay.amountStatus === 'estimate' && pay.status === 'expected' ? <Estimate /> : null}
       </div>
       <button type="button" className="btn" onClick={() => ctx.openForm(landedSpec(ctx, pay))}>
         {landed ? 'Edit' : pay.status === 'skipped' ? 'Edit' : 'Mark landed'}
@@ -201,7 +203,8 @@ export function loungeSpec(ctx: Ctx): FormSpec | null {
       date: pay?.status === 'landed' ? pay.landDate : today,
     };
   };
-  const plannedCents = check.plannedCents + tips.plannedCents;
+  // tips left out of the forecast are not part of the plan
+  const plannedCents = check.plannedCents + (tips.includeInForecast ? tips.plannedCents : 0);
   return {
     title: 'Enter check and tips',
     note:
@@ -269,7 +272,7 @@ function LoungeCard() {
   const { data } = ctx;
   const weeks = loungeWeeks(data);
   const { check, tips } = loungeStreams(data);
-  const plannedCents = (check?.plannedCents ?? 0) + (tips?.plannedCents ?? 0);
+  const plannedCents = (check?.plannedCents ?? 0) + (tips?.includeInForecast ? tips.plannedCents : 0);
   const averages = splitAverages(data);
   const rows = weeks.slice(-8);
   const build = (c: Colors): ChartConfiguration => ({
@@ -341,7 +344,7 @@ function LoungeCard() {
         </div>
       )}
       <p className="caption">
-        Planned line: {fmt(plannedCents)} a week <Estimate /> (check plus cash tips). Weeks run Friday to Thursday.
+        Planned line: {fmt(plannedCents)} a week <Estimate /> ({tips?.includeInForecast ? 'check plus cash tips' : 'check only'}). Weeks run Friday to Thursday.
       </p>
     </section>
   );

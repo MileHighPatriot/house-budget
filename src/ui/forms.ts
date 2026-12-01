@@ -8,7 +8,7 @@ import { addDays, diffDays, fmtDay, fmtWeekday, isDate, nowLocal } from '../lib/
 import { childrenOf, recompute, topCategories, typicalCategories } from '../lib/categories';
 import { nextGoalOrder } from '../lib/goals';
 import { fmt, toInput } from '../lib/money';
-import { archiveStream, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
+import { archiveStream, expectNext, expectPay, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
 import {
   allPay, amountOn, nextOpenDue, occurrences, payFor, type Occurrence, type PayOccurrence,
 } from '../lib/schedule';
@@ -368,6 +368,42 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
   };
 }
 
+/** One payday expected at its own amount. */
+export function expectSpec(ctx: Ctx, pay: PayOccurrence): FormSpec {
+  return {
+    title: `Expect a different amount, ${fmtDay(pay.datedDate)}`,
+    note: 'For this one payday only. The forecast and the Estimate tab use it until the pay lands.',
+    fields: [{ key: 'amount', label: 'Expected amount', type: 'money' }],
+    values: { amount: toInput(pay.plannedCents) },
+    onSubmit: (v) => {
+      ctx.update((d) => expectPay(d, pay.streamId, pay.datedDate, Math.abs(money(v.amount))));
+      ctx.toast(`Expecting ${fmt(Math.abs(money(v.amount)))} on ${fmtDay(pay.datedDate)}`);
+    },
+  };
+}
+
+/** The next few paydays of a stream at one amount (a garnishment, a short stretch). */
+export function expectNextSpec(ctx: Ctx, stream: IncomeStream): FormSpec {
+  return {
+    title: `${stream.label}: next checks`,
+    note: `Sets the next few paydays to a different amount. After them it goes back to the planning amount (${fmt(stream.plannedCents)}).`,
+    fields: [
+      { key: 'amount', label: 'Amount for each of these checks', type: 'money' },
+      { key: 'count', label: 'How many checks', type: 'number' },
+    ],
+    values: { amount: '', count: '3' },
+    submitLabel: 'Set these checks',
+    onSubmit: (v) => {
+      const count = Number(str(v.count));
+      if (count < 1 || count > 26) return 'How many checks: enter 1 to 26.';
+      const made = expectNext(ctx.data, stream.id, Math.abs(money(v.amount)), count, ctx.today);
+      if (made.dates.length === 0) return 'This stream has no upcoming paydays.';
+      ctx.update((d) => expectNext(d, stream.id, Math.abs(money(v.amount)), count, ctx.today).data);
+      ctx.toast(`${made.dates.length === 1 ? '1 check' : `${made.dates.length} checks`} set to ${fmt(Math.abs(money(v.amount)))}`);
+    },
+  };
+}
+
 export function landedSpec(ctx: Ctx, pay: PayOccurrence): FormSpec {
   const landed = pay.status === 'landed';
   return {
@@ -397,9 +433,12 @@ export function landedSpec(ctx: Ctx, pay: PayOccurrence): FormSpec {
       { label: 'Find match', keepOpen: true, run: () => openTargetMatch(ctx, { type: 'pay', streamId: pay.streamId, datedDate: pay.datedDate }) },
       ...(pay.overrideId
         ? [{
-            label: landed ? 'Undo landed' : 'Back to expected',
-            run: () => { ctx.update((d) => undoLanded(d, pay.streamId, pay.datedDate)); ctx.toast('Back to expected'); },
+            label: landed ? 'Undo landed' : pay.ownAmount ? 'Back to the planning amount' : 'Back to expected',
+            run: () => { ctx.update((d) => undoLanded(d, pay.streamId, pay.datedDate)); ctx.toast(pay.ownAmount ? 'Back to the planning amount' : 'Back to expected'); },
           }]
+        : []),
+      ...(pay.status === 'expected'
+        ? [{ label: 'Expect a different amount', keepOpen: true, run: () => ctx.openForm(expectSpec(ctx, pay)) }]
         : []),
       ...(pay.status !== 'skipped'
         ? [{
@@ -452,6 +491,9 @@ export function streamSpec(ctx: Ctx, stream?: IncomeStream): FormSpec {
       ctx.update((d) => upsert(d, 'streams', next));
       ctx.toast(stream ? 'Stream saved' : 'Stream added');
     },
+    topActions: stream && !stream.archived
+      ? [{ label: 'Different amount for the next few checks', keepOpen: true, run: () => ctx.openForm(expectNextSpec(ctx, stream)) }]
+      : undefined,
     actions: stream
       ? [
           stream.archived

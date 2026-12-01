@@ -1,5 +1,8 @@
 // Adding, pausing, archiving and removing income streams.
 
+import { patchPay } from './actions';
+import { addDays } from './dates';
+import { payFor } from './schedule';
 import type { AppData, IncomeStream, ISODate } from './types';
 
 /** A stream has history once any of its paydays was marked landed. */
@@ -32,4 +35,31 @@ export function removeStream(data: AppData, id: string): AppData | string {
     streams: data.streams.filter((s) => s.id !== id),
     payOverrides: data.payOverrides.filter((o) => o.streamId !== id),
   };
+}
+
+/**
+ * Expect one payday at its own amount, or (null) go back to the stream's
+ * planning amount. Only for a payday that has not landed.
+ */
+export function expectPay(data: AppData, streamId: string, datedDate: ISODate, cents: number | null): AppData {
+  const existing = data.payOverrides.find((o) => o.streamId === streamId && o.datedDate === datedDate);
+  if (existing && existing.status !== 'expected') return data;
+  if (cents === null) {
+    if (!existing) return data;
+    return existing.note ? patchPay(data, streamId, datedDate, { actualCents: undefined }) : patchPay(data, streamId, datedDate, null);
+  }
+  return patchPay(data, streamId, datedDate, { status: 'expected', actualCents: cents });
+}
+
+/** Expect the next `count` paydays that have not landed at this amount. Returns the data and the paydays it set. */
+export function expectNext(
+  data: AppData, streamId: string, cents: number, count: number, todayDate: ISODate,
+): { data: AppData; dates: ISODate[] } {
+  const stream = data.streams.find((s) => s.id === streamId);
+  if (!stream) return { data, dates: [] };
+  const dates = payFor(data, stream, todayDate, addDays(todayDate, 400))
+    .filter((p) => p.status === 'expected')
+    .slice(0, Math.max(0, Math.floor(count)))
+    .map((p) => p.datedDate);
+  return { data: dates.reduce((d, dated) => expectPay(d, streamId, dated, cents), data), dates };
 }

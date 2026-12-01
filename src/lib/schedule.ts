@@ -70,6 +70,8 @@ export interface PayOccurrence {
   matchedCents: number;
   /** A hand-entered actual is kept; the matched rows are linked but do not count. */
   keepManual: boolean;
+  /** This payday is expected at its own amount, not the stream's planning amount. */
+  ownAmount: boolean;
 }
 
 const cadenceDays = (s: IncomeStream) => (s.cadence === 'weekly' ? 7 : 14);
@@ -95,6 +97,9 @@ function buildPay(stream: IncomeStream, dated: ISODate, stored?: PayOverride, li
     : stored;
   const status = o?.status ?? 'expected';
   const landed = status === 'landed';
+  // An expected payday can carry its own amount (a short check, a bigger one): stored where the actual goes.
+  const ownAmount = status === 'expected' && o?.actualCents !== undefined;
+  const plannedCents = ownAmount ? o!.actualCents! : stream.plannedCents;
   return {
     streamId: stream.id,
     owner: stream.owner,
@@ -105,13 +110,14 @@ function buildPay(stream: IncomeStream, dated: ISODate, stored?: PayOverride, li
       ? { periodStart: addDays(dated, -7), periodEnd: addDays(dated, -1) }
       : {}),
     status,
-    plannedCents: stream.plannedCents,
+    plannedCents,
+    ownAmount,
     amountStatus: stream.amountStatus,
-    actualCents: o?.actualCents,
+    actualCents: ownAmount ? undefined : o?.actualCents,
     actualLandDate: o?.actualLandDate,
     note: o?.note,
     landDate: landed ? (o?.actualLandDate ?? expectedLandDate) : expectedLandDate,
-    cents: landed ? (o?.actualCents ?? stream.plannedCents) : status === 'skipped' ? 0 : stream.plannedCents,
+    cents: landed ? (o?.actualCents ?? stream.plannedCents) : status === 'skipped' ? 0 : plannedCents,
     overrideId: stored?.id,
     matchedRows: link?.rows.length ?? 0,
     matchedCents: link?.cents ?? 0,
