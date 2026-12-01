@@ -289,3 +289,24 @@ table.data.wraps td.n { white-space: normal; }
 .card.quiet { background: none; border-style: dashed; margin-bottom: 12px; color: var(--text-2); }
 .card.quiet .strong { font-weight: 600; font-size: 14px; }
 .main[data-view='setup'] .card, .main[data-view='legacy'] .card { margin-bottom: 12px; }
+
+/* estimate */
+.est-board { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) {
+  .est-board { display: flex; align-items: flex-start; overflow-x: auto; padding-bottom: 8px; }
+  .est-week { flex: 0 0 340px; }
+}
+.est-week.short { border-color: var(--critical); }
+.est-week.target { outline: 3px solid var(--accent); outline-offset: 1px; background: var(--blue-bg); }
+.est-group { font-size: 12px; font-weight: 700; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; margin: 12px 0 2px; }
+.est-line { padding: 6px 0; }
+.est-bill { display: flex; align-items: center; gap: 4px; position: relative; background: var(--surface); border-radius: 10px; }
+.est-bill.dragging { z-index: 40; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); pointer-events: none; border-top-color: transparent; padding-left: 6px; padding-right: 6px; }
+.est-board[data-dragging] { user-select: none; -webkit-user-select: none; }
+.est-bill .handle { flex: none; width: 36px; height: 44px; margin-left: -8px; border: 0; background: none; color: var(--text-2); font-size: 20px; touch-action: none; cursor: grab; border-radius: 8px; display: grid; place-items: center; }
+.est-body { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 44px; background: none; border: 0; padding: 2px 0; text-align: left; width: 100%; }
+.est-body:disabled { cursor: default; color: inherit; }
+.est-body .grow > span { display: block; }
+.est-body .grow > .badges { display: flex; }
+.est-foot { border-top: 2px solid var(--border); margin-top: 10px; padding-top: 8px; display: grid; gap: 2px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); font-weight: 600; text-decoration: underline; min-height: 24px; }

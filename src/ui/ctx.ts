@@ -5,7 +5,7 @@ import type { AppData, ISODate } from '../lib/types';
 import type { ReactNode } from 'react';
 import type { FormSpec } from './Form';
 
-export type View = 'home' | 'due' | 'in' | 'out' | 'charts' | 'goals' | 'settings' | 'categories' | 'import' | 'entries';
+export type View = 'home' | 'due' | 'estimate' | 'in' | 'out' | 'charts' | 'goals' | 'settings' | 'categories' | 'import' | 'entries';
 export type QuickTab = 'expense' | 'income' | 'bill';
 
 export interface Ctx {

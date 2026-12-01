@@ -11,6 +11,7 @@ import { Charts } from './screens/Charts';
 import { ComingIn } from './screens/ComingIn';
 import { Due } from './screens/Due';
 import { Entries } from './screens/Entries';
+import { Estimate } from './screens/Estimate';
 import { Goals } from './screens/Goals';
 import { GoingOut } from './screens/GoingOut';
 import { Home } from './screens/Home';
@@ -30,12 +31,13 @@ const ready = store.init();
 const TABS: { view: View; label: string; icon: string }[] = [
   { view: 'home', label: 'Home', icon: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
   { view: 'due', label: 'Due', icon: 'M5 4h14a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm-1 6h16M8 2v4m8-4v4' },
+  { view: 'estimate', label: 'Estimate', icon: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v12h-4z' },
   { view: 'in', label: 'In', icon: 'M12 3v13m0 0l-5-5m5 5l5-5M4 21h16' },
   { view: 'out', label: 'Out', icon: 'M12 16V3m0 0L7 8m5-5l5 5M4 21h16' },
   { view: 'charts', label: 'Charts', icon: 'M4 20V4m0 16h16M8 16l4-5 3 3 5-7' },
 ];
 const TITLES: Record<View, string> = {
-  home: 'House Budget', due: 'Due', in: 'Coming in', out: 'Going out', charts: 'Charts', goals: 'Goals', settings: 'Settings', categories: 'Categories', import: 'Import bank CSV', entries: 'Entries',
+  home: 'House Budget', due: 'Due', estimate: 'Estimate', in: 'Coming in', out: 'Going out', charts: 'Charts', goals: 'Goals', settings: 'Settings', categories: 'Categories', import: 'Import bank CSV', entries: 'Entries',
 };
 const VIEWS = Object.keys(TITLES) as View[];
 const viewFromHash = (): View => {
@@ -199,6 +201,7 @@ export function App() {
         <ReminderBanner />
         {view === 'home' && <Home />}
         {view === 'due' && <Due />}
+        {view === 'estimate' && <Estimate />}
         {view === 'in' && <ComingIn />}
         {view === 'out' && <GoingOut />}
         {view === 'charts' && <Charts />}
