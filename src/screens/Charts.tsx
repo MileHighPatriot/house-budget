@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ChartConfiguration } from 'chart.js';
-import { addMonths, diffDays, fmtAsOf, fmtDay, fmtMonthShort, fmtWeekday, monthEnd, monthKey } from '../lib/dates';
+import { addMonths, diffDays, fmtAsOf, fmtDay, fmtMonth, fmtMonthShort, fmtWeekday, monthEnd, monthKey } from '../lib/dates';
 import { firstShortfall, forecast, monthSummary, type ForecastDay } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
 import { BalanceChart, isBigBillDay } from '../ui/BalanceChart';
@@ -8,7 +8,8 @@ import { Estimate, GoalBars, SeedCaption } from '../ui/bits';
 import { alpha, ChartBox, type Colors } from '../ui/Chart';
 import { CategoryDonut } from '../ui/CategoryDonut';
 import { useApp } from '../ui/ctx';
-import { typicalSlices } from './GoingOut';
+import { averageIncome, averageSpending, monthSpending, spendTotal } from '../lib/spending';
+import { groupSlices } from './GoingOut';
 
 function DayDetail({ day, estimate }: { day: ForecastDay; estimate: boolean }) {
   return (
@@ -120,7 +121,7 @@ function InOutCard() {
   const first = diffDays(monthEnd(current), today) < 7 ? addMonths(current, 1) : current;
   const months = [0, 1, 2].map((n) => monthSummary(data, addMonths(first, n), today));
   const rows = [
-    { key: 'typical', label: 'Typical month', inCents: data.snapshot.incomeCents, outCents: data.snapshot.outgoCents, projected: false },
+    { key: 'average', label: 'Average month', inCents: averageIncome(data), outCents: spendTotal(averageSpending(data)), projected: false },
     ...months.map((m) => ({ key: m.month, label: fmtMonthShort(m.month), inCents: m.inCents, outCents: m.outCents, projected: m.projected })),
   ];
   const build = (c: Colors): ChartConfiguration => ({
@@ -166,7 +167,7 @@ function InOutCard() {
         </tbody>
       </table>
       <SeedCaption>
-        Typical month is the reference snapshot. Projected months use planned pay, bills in the forecast and
+        Average month is planned pay against the bills as they are now. Each month counts a bill when it is paid, so moving one moves its money. Projected months use planned pay, bills in the forecast and
         {data.settings.includeEveryday ? ' the everyday allowance.' : ' no everyday allowance.'}
       </SeedCaption>
     </section>
@@ -174,15 +175,16 @@ function InOutCard() {
 }
 
 export function Charts() {
-  const { data } = useApp();
+  const { data, today } = useApp();
+  const month = monthKey(today);
   return (
     <div className="grid two">
       <BalanceCard />
       <InOutCard />
       <section className="card">
-        <h2>Spending by category, typical month</h2>
-        <CategoryDonut slices={typicalSlices(data)} testId="donut-typical" />
-        <SeedCaption />
+        <h2>Going out by category, {fmtMonth(month)}</h2>
+        <CategoryDonut slices={groupSlices(monthSpending(data, month, today))} testId="donut-live" />
+        <p className="caption">Bills by the day they are paid, plus what has been entered or imported. The Out screen has next month and an average month.</p>
       </section>
       <section className="card wide">
         <h2>Goal progress</h2>

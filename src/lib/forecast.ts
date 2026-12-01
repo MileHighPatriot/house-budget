@@ -149,7 +149,7 @@ export interface MonthSummary {
 
 /**
  * In = pay by land date (actual if landed, planned otherwise) plus extra income
- * entries. Out = included bills due that month, plus quick-add spending up to
+ * entries. Out = included bills paid (or to be paid) that month, plus quick-add spending up to
  * today and the everyday allowance for the days after today.
  */
 export function monthSummary(data: AppData, month: string, todayDate: ISODate): MonthSummary {
@@ -171,12 +171,16 @@ export function monthSummary(data: AppData, month: string, todayDate: ISODate): 
     .filter((t) => t.amountCents < 0 && t.date <= todayDate)
     .reduce((s, t) => s - t.amountCents, 0);
   let billsCents = 0;
-  for (const occ of occurrences(data, from, to)) {
+  const paidIn = (d: ISODate) => d >= from && d <= to;
+  // A bill counts in the month it is paid, so one that is moved, put off or split moves its money with it.
+  for (const occ of occurrences(data, addDays(from, -800), addDays(to, 400))) {
     if (!occ.included) continue;
-    // A matched bill counts through its imported rows; only what is still owed counts here.
-    if (occ.matchedRowIds.length > 0) billsCents += occ.remainingCents;
-    else if (occ.status === 'unpaid') billsCents += occ.amountCents;
-    else if (occ.status === 'paid') billsCents += occ.paidCents ?? occ.amountCents;
+    if (occ.status === 'unpaid') {
+      // what is still owed, on the day (or days) it will be paid; matched rows count on their own, below
+      for (const p of occ.payments) if (paidIn(p.date)) billsCents += p.cents;
+    } else if (occ.status === 'paid' && occ.matchedRowIds.length === 0 && paidIn(occ.paidDate ?? occ.dueDate)) {
+      billsCents += occ.paidCents ?? occ.amountCents;
+    }
   }
   let allowanceCents = 0;
   if (data.settings.includeEveryday) {

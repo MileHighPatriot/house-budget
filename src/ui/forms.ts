@@ -192,6 +192,7 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
   const next = ob ? nextOpenDue(ctx.data, ob.id, ctx.today) : undefined;
   const monthlyOrTwice = (v: Values) => v.sched === 'monthly' || v.sched === 'twice-monthly';
   const anchored = (v: Values) => ANCHORED.includes(str(v.sched));
+  const builtIn = new Set(ctx.data.categories.filter((c) => c.kind).map((c) => c.id));
   const fields: Field[] = [
     { key: 'name', label: 'Name', type: 'text' },
     { key: 'amount', label: 'Amount (leave blank if unknown)', type: 'money', optional: true },
@@ -199,6 +200,10 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
     {
       key: 'kind', label: 'Kind', type: 'select',
       options: (Object.keys(KIND_LABEL) as Obligation['kind'][]).map((k) => ({ value: k, label: KIND_LABEL[k] })),
+    },
+    {
+      key: 'category', label: 'Category (for the Out screen and charts)', type: 'select',
+      options: [{ value: '', label: 'No category yet' }, ...categoryOptions(ctx.data, ob?.categoryId).filter((o) => !builtIn.has(o.value))],
     },
     {
       key: 'sched', label: 'Schedule', type: 'select',
@@ -226,6 +231,7 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       amount: ob && !ob.amountUnknown ? toInput(ob.amountCents) : '',
       status: ob?.amountStatus ?? 'confirmed',
       kind: ob?.kind ?? 'bill',
+      category: ob?.categoryId && !builtIn.has(ob.categoryId) ? ob.categoryId : '',
       sched: s?.type ?? 'monthly',
       day: s?.type === 'monthly' ? String(s.day) : s?.type === 'twice-monthly' ? String(s.days[0]) : '1',
       day2: s?.type === 'twice-monthly' ? String(s.days[1]) : '15',
@@ -279,7 +285,7 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
         review: include ? 'done' : (ob?.review ?? 'done'),
         status: ob?.status ?? 'active',
         startDate: ob?.startDate ?? ctx.today,
-        ...(ob?.categoryId ? { categoryId: ob.categoryId } : {}),
+        ...(str(v.category) ? { categoryId: str(v.category) } : {}),
         ...(wordList(v.words).length ? { matchWords: wordList(v.words) } : {}),
         ...(str(v.tolCents) ? { matchToleranceCents: Math.abs(money(v.tolCents)) } : {}),
         ...(ob?.matchTolerancePct !== undefined ? { matchTolerancePct: ob.matchTolerancePct } : {}),

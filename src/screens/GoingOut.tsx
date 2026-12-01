@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { remove } from '../lib/actions';
-import { fmtDay, fmtMonth, monthEnd, monthKey, monthStart } from '../lib/dates';
-import { childrenOf, familyIds, isEdited, topCategories, transferIds, typicalCategories, typicalTotal } from '../lib/categories';
+import { remove, upsert } from '../lib/actions';
+import { addMonths, fmtDay, fmtMonth, fmtMonthShort, monthEnd, monthKey, monthStart } from '../lib/dates';
+import { scheduleText } from '../lib/schedule';
+import { averageSpending, monthSpending, NO_CATEGORY, spendTotal, uncategorizedBills, type SpendGroup } from '../lib/spending';
+import { childrenOf, familyIds, isEdited, topCategories, typicalCategories, typicalTotal } from '../lib/categories';
 import { fmt, pct } from '../lib/money';
 import { addCategorySpec, breakdownSpec } from '../ui/categoryForms';
 import type { AppData, Category, Transaction } from '../lib/types';
 import { Estimate, SeedCaption } from '../ui/bits';
 import { CategoryDonut, type Slice } from '../ui/CategoryDonut';
 import { useApp } from '../ui/ctx';
-import { expenseSpec, importedSpec, incomeSpec } from '../ui/forms';
+import { categoryOptions, expenseSpec, importedSpec, incomeSpec } from '../ui/forms';
 import { matchOf, suggest } from '../lib/match';
 import { openRowMatch, targetLabel } from '../ui/MatchSheets';
 
@@ -58,10 +60,111 @@ export function TxRow({ tx }: { tx: Transaction }) {
   );
 }
 
+export const groupSlices = (groups: SpendGroup[]): Slice[] => groups.map((g) => ({ name: g.name, cents: g.cents, color: g.color }));
+
+/** Every active bill with its category, so the whole list can be sorted in one go. Each change saves at once. */
+function BillCategories() {
+  const ctx = useApp();
+  const { data } = ctx;
+  const builtIn = new Set(data.categories.filter((c) => c.kind).map((c) => c.id));
+  const options = categoryOptions(data).filter((o) => !builtIn.has(o.value));
+  const loose = new Set(uncategorizedBills(data).map((o) => o.id));
+  const bills = data.obligations.filter((o) => o.status === 'active')
+    .sort((a, b) => Number(loose.has(b.id)) - Number(loose.has(a.id)) || a.name.localeCompare(b.name));
+  return (
+    <div data-testid="bill-categories">
+      <p className="note">Pick a category for each bill. It saves as you pick. Bills with no category are first.</p>
+      <ul className="list">
+        {bills.map((o) => (
+          <li key={o.id} data-bill-cat={o.name}>
+            <label className="field" style={{ marginBottom: 4 }}>
+              <span>{o.name} · {fmt(o.amountCents)} · {scheduleText(o.schedule)}</span>
+              <select
+                value={loose.has(o.id) ? '' : o.categoryId}
+                onChange={(e) => {
+                  const { categoryId: _old, ...rest } = o;
+                  ctx.update((d) => upsert(d, 'obligations', e.target.value ? { ...rest, categoryId: e.target.value } : rest));
+                }}
+              >
+                <option value="">No category yet</option>
+                {options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+              </select>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <button type="button" className="btn primary block" onClick={ctx.close}>Done</button>
+    </div>
+  );
+}
+
+const LINE_WORD: Record<string, string> = { bill: 'to pay', paid: 'paid', entry: 'entered', plan: 'a month', allowance: '' };
+
+/** Categories worked out from the bills: tap one to see what is in it. */
+function LiveCategories({ groups, average }: { groups: SpendGroup[]; average: boolean }) {
+  const ctx = useApp();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const total = spendTotal(groups);
+  const loose = uncategorizedBills(ctx.data).length;
+  return (
+    <section className="card" data-testid="live-categories">
+      <div className="card-head">
+        <h2>Categories</h2>
+        <button type="button" className="btn" onClick={() => ctx.openSheet('Sort bills into categories', () => <BillCategories />)}>
+          Sort bills{loose ? ` (${loose} to do)` : ''}
+        </button>
+      </div>
+      <ul className="list">
+        {groups.map((g) => {
+          const isOpen = openId === g.id;
+          return (
+            <li key={g.id} data-live-category={g.name} data-cents={g.cents}>
+              <button type="button" className="rowbtn" aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : g.id)}>
+                <span className="row grow">
+                  <i className="dot" style={{ background: `var(--${g.color})` }} />
+                  <span className="grow">
+                    {g.name}
+                    <span className="sub" style={{ display: 'block', fontWeight: 400 }}>
+                      {pct(g.cents, total).toFixed(1)}% · {g.lines.length} {g.lines.length === 1 ? 'item' : 'items'}
+                      {g.id === NO_CATEGORY ? ' · tap “Sort bills” to place these' : ''}
+                    </span>
+                  </span>
+                </span>
+                <span className="amount">{fmt(g.cents)}</span>
+              </button>
+              {isOpen && (
+                <ul className="list indent" data-testid="live-lines">
+                  {g.lines.map((l, i) => (
+                    <li key={i} className="row between" data-line={l.label} data-kind={l.kind}>
+                      <div className="grow">
+                        <div>{l.label}</div>
+                        <div className="sub">
+                          {[l.date && fmtDay(l.date), LINE_WORD[l.kind], l.note].filter(Boolean).join(' · ')}
+                        </div>
+                      </div>
+                      <span className="amount">{fmt(l.cents)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+        {groups.length === 0 && <li className="sub">Nothing going out.</li>}
+      </ul>
+      <p className="caption" data-testid="live-total" data-cents={total}>
+        Total {fmt(total)}. {average
+          ? 'An average month: every bill in the forecast at what it costs a month.'
+          : 'Each bill counts in the month it is paid, so moving, putting off or splitting one changes these numbers.'}
+      </p>
+    </section>
+  );
+}
+
 export function GoingOut() {
   const ctx = useApp();
   const { data, today } = ctx;
-  const [mode, setMode] = useState<'typical' | 'month'>('typical');
+  const [mode, setMode] = useState<'this' | 'next' | 'average' | 'typical'>('this');
   const [sort, setSort] = useState<'amount' | 'name'>('amount');
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -73,13 +176,12 @@ export function GoingOut() {
     const ids = family(data, cat);
     return monthTx.filter((t) => t.amountCents < 0 && t.categoryId && ids.includes(t.categoryId)).reduce((s, t) => s - t.amountCents, 0);
   };
-  const transfers = transferIds(data);
   const hasEntries = (c: Category) => data.transactions.some((t) => t.categoryId && family(data, c).includes(t.categoryId));
   // built-in and archived categories only show once something is filed under them
   const tops = topCategories(data).filter((c) => (!c.kind && !c.archived) || hasEntries(c));
   const total = typicalTotal(data);
   const sorted = [...tops].sort((a, b) => (sort === 'amount' ? b.plannedCents - a.plannedCents : a.name.localeCompare(b.name)));
-  const monthSlices: Slice[] = tops.filter((c) => !transfers.has(c.id)).map((c) => ({ name: c.name, cents: spentIn(c), color: c.color }));
+  const groups = mode === 'average' ? averageSpending(data) : monthSpending(data, mode === 'next' ? addMonths(month, 1) : month, today);
   const openCat = tops.find((c) => c.id === openId);
   const openEntries = openCat
     ? data.transactions.filter((t) => t.categoryId && family(data, openCat).includes(t.categoryId)).sort((a, b) => b.date.localeCompare(a.date))
@@ -91,24 +193,31 @@ export function GoingOut() {
       <section className="card">
         <h2>Spending by category</h2>
         <div className="seg">
-          <button type="button" aria-pressed={mode === 'typical'} onClick={() => setMode('typical')}>Typical month</button>
-          <button type="button" aria-pressed={mode === 'month'} onClick={() => setMode('month')}>{fmtMonth(month)} entered</button>
+          <button type="button" aria-pressed={mode === 'this'} onClick={() => setMode('this')}>{fmtMonthShort(month)}</button>
+          <button type="button" aria-pressed={mode === 'next'} onClick={() => setMode('next')}>{fmtMonthShort(addMonths(month, 1))}</button>
+          <button type="button" aria-pressed={mode === 'average'} onClick={() => setMode('average')}>Average</button>
+          <button type="button" aria-pressed={mode === 'typical'} onClick={() => setMode('typical')}>Old snapshot</button>
         </div>
         {mode === 'typical' ? (
           <>
             <CategoryDonut slices={typicalSlices(data)} testId="donut-typical" />
-            <SeedCaption>Typical month.</SeedCaption>
+            <SeedCaption>The starting snapshot. It does not follow your bills.</SeedCaption>
           </>
         ) : (
           <>
-            <CategoryDonut slices={monthSlices} testId="donut-month" />
-            <p className="caption">Only what has been entered with quick add this month.</p>
+            <CategoryDonut slices={groupSlices(groups)} testId="donut-live" />
+            <p className="caption">
+              {mode === 'average'
+                ? 'An average month, from the bills as they are now.'
+                : `${fmtMonth(mode === 'this' ? month : addMonths(month, 1))}: bills by the day they are paid, plus what has been entered or imported.`}
+            </p>
           </>
         )}
       </section>
 
       <div className="stack">
-        <section className="card" data-testid="category-list">
+        {mode !== 'typical' && <LiveCategories groups={groups} average={mode === 'average'} />}
+        {mode === 'typical' && <section className="card" data-testid="category-list">
           <div className="card-head">
             <h2>Categories</h2>
             <div className="btns">
@@ -184,7 +293,7 @@ export function GoingOut() {
             {fmt(data.settings.everydayDailyCents)} a day {data.settings.everydayStatus === 'estimate' && <Estimate />}. Figures{' '}
             {data.snapshot.label}.
           </p>
-        </section>
+        </section>}
 
         <section className="card" data-testid="month-entries">
           <div className="card-head">
