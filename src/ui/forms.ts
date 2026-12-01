@@ -2,7 +2,7 @@
 
 import { earnersOf, peopleOf } from '../lib/people';
 import {
-  markLanded, patchOccurrence, patchPay, randomId, remove, undoLanded, upsert,
+  copyBillTo, markLanded, patchOccurrence, patchPay, randomId, remove, removeOccurrence, undoLanded, upsert,
 } from '../lib/actions';
 import { addDays, diffDays, fmtDay, fmtWeekday, isDate, nowLocal } from '../lib/dates';
 import { childrenOf, recompute, topCategories, typicalCategories } from '../lib/categories';
@@ -237,8 +237,11 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       ctx.update((d) => upsert(d, 'obligations', next));
       ctx.toast(ob ? 'Bill saved' : 'Bill added');
     },
-    topActions: next
-      ? [{ label: `${next.plan ? 'Change the plan' : 'Change when I pay'} (due ${fmtDay(next.dueDate)})`, keepOpen: true, run: () => openPlan(ctx, next) }]
+    topActions: ob
+      ? [
+          ...(next ? [{ label: `${next.plan ? 'Change the plan' : 'Change when I pay'} (due ${fmtDay(next.dueDate)})`, keepOpen: true, run: () => openPlan(ctx, next) }] : []),
+          ...(ob.status === 'active' ? [{ label: 'Copy to another day', keepOpen: true, run: () => ctx.openForm(copyBillSpec(ctx, ob)) }] : []),
+        ]
       : undefined,
     actions: ob
       ? [
@@ -265,6 +268,32 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
 }
 
 /** One due date of a bill: status, this date's amount, paid date. */
+/** One more payment of a bill on a day you pick. Its regular due dates stay as they are. */
+export function copyBillSpec(ctx: Ctx, ob: Obligation, from?: Occurrence): FormSpec {
+  const base = from ?? amountOn(ob, ctx.today);
+  return {
+    title: `Copy ${ob.name}`,
+    note: `Adds one more payment of this bill on the day you pick. Its regular due dates stay as they are.${ob.includeInForecast ? '' : ' This bill is not in the forecast: copying it puts it in.'}`,
+    fields: [
+      { key: 'date', label: 'Pay this copy on', type: 'date' },
+      { key: 'amount', label: 'Amount', type: 'money' },
+    ],
+    values: { date: ctx.today, amount: base.amountUnknown ? '' : toInput(base.amountCents) },
+    submitLabel: 'Add copy',
+    onSubmit: (v) => {
+      const date = str(v.date);
+      const cents = Math.abs(money(v.amount));
+      if (!isDate(date)) return 'Pay this copy on: pick a date.';
+      if (cents === 0) return 'Amount: enter an amount above zero.';
+      if (occurrences(ctx.data, date, date).some((o) => o.obligationId === ob.id)) {
+        return `${ob.name} already has a due date on ${fmtDay(date)}. Pick another day.`;
+      }
+      ctx.update((d) => copyBillTo(d, ob.id, date, cents));
+      ctx.toast(`Copy added for ${fmtDay(date)}`);
+    },
+  };
+}
+
 export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
   const base = amountOn(occ.obligation, occ.dueDate);
   return {
@@ -296,14 +325,16 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
       const blank = str(v.amount) === '';
       const cents = Math.abs(money(v.amount));
       const amountStatus = str(v.amountStatus) as AmountStatus;
-      const same = !blank && cents === base.amountCents && amountStatus === base.amountStatus && !base.amountUnknown;
+      // a copy keeps its own amount even when it equals the bill's: that is what stores it
+      const same = !occ.storedOnly && !blank && cents === base.amountCents && amountStatus === base.amountStatus && !base.amountUnknown;
       if (status === 'paid' && !isDate(str(v.paidDate))) return 'Paid on: pick a date.';
       ctx.update((d) => {
         const clear: ('paidCents' | 'paidDate' | 'amountCents' | 'amountStatus' | 'amountUnknown')[] = [];
         if (status !== 'paid') clear.push('paidCents', 'paidDate');
-        if (same || (blank && base.amountUnknown)) clear.push('amountCents', 'amountStatus', 'amountUnknown');
+        const asBill = same || (blank && base.amountUnknown && !occ.storedOnly);
+        if (asBill) clear.push('amountCents', 'amountStatus', 'amountUnknown');
         const patch =
-          same || (blank && base.amountUnknown)
+          asBill
             ? {}
             : blank
               ? { amountCents: 0, amountUnknown: true, amountStatus: 'confirm' as AmountStatus }
@@ -322,10 +353,17 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
     },
     topActions: [
       { label: occ.plan ? 'Change the plan' : 'Change when I pay', keepOpen: true, run: () => openPlan(ctx, occ) },
+      { label: 'Copy to another day', keepOpen: true, run: () => ctx.openForm(copyBillSpec(ctx, occ.obligation, occ)) },
     ],
     actions: [
       { label: 'Find match', keepOpen: true, run: () => openTargetMatch(ctx, { type: 'bill', obligationId: occ.obligationId, dueDate: occ.dueDate }) },
       { label: 'Edit the bill itself', keepOpen: true, run: () => ctx.openForm(billSpec(ctx, occ.obligation)) },
+      ...(occ.extra
+        ? [{
+            label: 'Remove this copy', danger: true,
+            run: () => { ctx.update((d) => removeOccurrence(d, occ.obligationId, occ.dueDate)); ctx.toast('Copy removed'); },
+          }]
+        : []),
     ],
   };
 }

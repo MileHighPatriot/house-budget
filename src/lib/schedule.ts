@@ -246,6 +246,10 @@ export interface Occurrence extends Amount {
   payments: Payment[];
   /** The day the next payment is expected to leave the account. The due date when there is no plan. */
   payDate: ISODate;
+  /** Not made by the schedule: it exists only because it is stored (a copy, or a due date from before the bill's start). */
+  storedOnly: boolean;
+  /** A copy of the bill on a day that is not one of its regular due dates. */
+  extra: boolean;
 }
 
 export interface Payment {
@@ -305,7 +309,7 @@ function planPayments(parts: PlanPart[], paidCents: number, remainingCents: numb
   return { states, payments: remainingCents > 0 ? payments.filter((p) => p.cents > 0) : [] };
 }
 
-function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link): Occurrence {
+function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link, storedOnly = false): Occurrence {
   const base = amountOn(ob, dueDate);
   const lateDate = lateDateFor(ob, dueDate);
   const amountCents = o?.amountCents ?? base.amountCents;
@@ -354,6 +358,8 @@ function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverrid
     included: ob.includeInForecast,
     overrideId: o?.id,
     obligation: ob,
+    storedOnly,
+    extra: storedOnly && dueDates(ob.schedule, dueDate, dueDate).length === 0,
   };
 }
 
@@ -376,7 +382,7 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurren
       out.push(buildOccurrence(ob, due, byDue.get(due), linkOf(ob, due)));
     }
     for (const o of mine) {
-      if (!seen.has(o.dueDate) && o.dueDate >= from && o.dueDate <= to) out.push(buildOccurrence(ob, o.dueDate, o, linkOf(ob, o.dueDate)));
+      if (!seen.has(o.dueDate) && o.dueDate >= from && o.dueDate <= to) out.push(buildOccurrence(ob, o.dueDate, o, linkOf(ob, o.dueDate), true));
     }
   }
   return out.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || b.amountCents - a.amountCents || a.name.localeCompare(b.name));

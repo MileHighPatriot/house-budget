@@ -45,10 +45,11 @@ export function OccurrenceBadges({ occ }: { occ: Occurrence }) {
   const { today } = useApp();
   const f = flagsFor(occ, today);
   const planned = occ.status === 'unpaid' ? planLine(occ) : '';
-  const any = !!planned || f.overdue || f.lateFeeComing || f.lateFeeLikely || f.confirm || f.estimate || occ.status !== 'unpaid' || occ.matchedRowIds.length > 0;
+  const any = occ.extra || !!planned || f.overdue || f.lateFeeComing || f.lateFeeLikely || f.confirm || f.estimate || occ.status !== 'unpaid' || occ.matchedRowIds.length > 0;
   if (!any) return null;
   return (
     <div className="badges">
+      {occ.extra && <span className="badge badge-estimate" data-extra>copy</span>}
       {occ.status !== 'unpaid' && <span className="badge badge-paid">{STATUS_TEXT[occ.status]}</span>}
       {occ.partlyPaidCents !== undefined && (
         <span className="badge badge-late">partly paid {fmt(occ.partlyPaidCents)} of {fmt(occ.amountCents)}</span>

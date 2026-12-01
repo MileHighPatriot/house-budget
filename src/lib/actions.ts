@@ -120,6 +120,22 @@ export function countAsOwed(data: AppData, obligationId: string, dueDate: ISODat
   return next;
 }
 
+/**
+ * Copy a bill onto one more day: an extra payment of it, beside its regular
+ * due dates. The amount is always stored, which is what keeps the copy.
+ */
+export const copyBillTo = (data: AppData, obligationId: string, date: ISODate, amountCents: number): AppData =>
+  patchOccurrence(countAsOwed(data, obligationId, date, true), obligationId, date, { status: 'unpaid', amountCents });
+
+/** Take away a due date that only exists because it was stored (a copy), with any rows matched to it. */
+export function removeOccurrence(data: AppData, obligationId: string, dueDate: ISODate): AppData {
+  return {
+    ...data,
+    occurrenceOverrides: data.occurrenceOverrides.filter((o) => !(o.obligationId === obligationId && o.dueDate === dueDate)),
+    matches: data.matches.filter((m) => !(m.target.type === 'bill' && m.target.obligationId === obligationId && m.target.dueDate === dueDate)),
+  };
+}
+
 /** Back to the normal due date. What was paid stays paid. */
 export const clearPlan = (data: AppData, obligationId: string, dueDate: ISODate): AppData =>
   patchOccurrence(data, obligationId, dueDate, {}, ['planKind', 'payDate', 'planParts', 'planNote']);
