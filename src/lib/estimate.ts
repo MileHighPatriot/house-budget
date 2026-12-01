@@ -141,7 +141,7 @@ export function estimateWeeks(data: AppData, draft: Draft, today: ISODate, count
     const landed = pay.status === 'landed';
     const guess = landed ? undefined : draft.income[key];
     weeks[indexOf(pay.landDate)].ins.push({
-      key, streamId: pay.streamId, datedDate: pay.datedDate, label: pay.label, date: pay.landDate,
+      key, streamId: pay.streamId, datedDate: pay.datedDate, label: pay.extra ? `${pay.label} (extra)` : pay.label, date: pay.landDate,
       cents: guess ?? pay.cents, plannedCents: pay.plannedCents, landed,
       guessed: guess !== undefined, estimate: !landed && pay.amountStatus === 'estimate',
     });

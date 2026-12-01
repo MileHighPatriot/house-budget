@@ -69,3 +69,25 @@ describe('a payday expected at its own amount', () => {
     expect(names(paused)).not.toContain(tips.label);
   });
 });
+
+describe('an extra check that has not landed yet', () => {
+  test('a bonus is expected on its day, in the forecast and the estimate, and can be removed', async () => {
+    const { addExtraPay } = await import('../src/lib/streams');
+    const { undoLanded } = await import('../src/lib/actions');
+    const start = seed();
+    const s = start.streams.find((x) => x.cadence === 'biweekly')!;
+    const made = addExtraPay(start, s.id, '2026-12-11', 100000, 'Bonus') as AppData;
+    const pay = payFor(made, s, '2026-12-11', '2026-12-11')[0];
+    expect([pay.landDate, pay.cents, pay.status, pay.extra, pay.note]).toEqual(['2026-12-11', 100000, 'expected', true, 'Bonus']);
+    const last = (d: AppData) => forecast(d, TODAY).at(-1)!.balanceCents;
+    expect(last(made)).toBe(last(start) + 100000);
+    const week = estimateWeeks(made, emptyDraft(), TODAY, 3)[2];
+    expect(week.ins.find((p) => p.label.endsWith('(extra)'))!.cents).toBe(100000);
+    // the regular paydays are untouched
+    expect(payFor(made, s, TODAY, '2027-01-31').filter((p) => !p.extra)).toEqual(payFor(start, s, TODAY, '2027-01-31'));
+    expect(undoLanded(made, s.id, pay.datedDate).payOverrides).toEqual(start.payOverrides);
+    // a day that already has a payday is refused
+    const regular = payFor(start, s, TODAY, '2027-01-31')[0];
+    expect(typeof addExtraPay(start, s.id, regular.landDate, 5000, '')).toBe('string');
+  });
+});

@@ -42,6 +42,7 @@ function PayRow({ pay }: { pay: PayOccurrence }) {
       <div className="right">
         <div className="amount">{fmt(pay.cents)}</div>
         {landed ? <span className="badge badge-paid">landed</span>
+          : pay.extra ? <span className="badge badge-confirm" data-extra-pay>extra check</span>
           : pay.ownAmount ? <span className="badge badge-confirm" data-own>set for this check</span>
           : pay.amountStatus === 'estimate' && pay.status === 'expected' ? <Estimate /> : null}
       </div>

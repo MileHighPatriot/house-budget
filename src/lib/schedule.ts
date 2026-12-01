@@ -72,6 +72,8 @@ export interface PayOccurrence {
   keepManual: boolean;
   /** This payday is expected at its own amount, not the stream's planning amount. */
   ownAmount: boolean;
+  /** Not one of the stream's regular paydays: an extra check (a bonus) that was added by hand. */
+  extra: boolean;
 }
 
 const cadenceDays = (s: IncomeStream) => (s.cadence === 'weekly' ? 7 : 14);
@@ -88,7 +90,7 @@ export function datedPaydays(stream: IncomeStream, from: ISODate, to: ISODate): 
 export const expectedLand = (stream: IncomeStream, dated: ISODate): ISODate =>
   addDays(dated, -stream.landOffsetDays);
 
-function buildPay(stream: IncomeStream, dated: ISODate, stored?: PayOverride, link?: Link): PayOccurrence {
+function buildPay(stream: IncomeStream, dated: ISODate, stored?: PayOverride, link?: Link, extra = false): PayOccurrence {
   const expectedLandDate = expectedLand(stream, dated);
   // Matched rows are the actual: their sum, on the date of the last one.
   const useRows = !!link && !link.keepManual;
@@ -112,6 +114,7 @@ function buildPay(stream: IncomeStream, dated: ISODate, stored?: PayOverride, li
     status,
     plannedCents,
     ownAmount,
+    extra,
     amountStatus: stream.amountStatus,
     actualCents: ownAmount ? undefined : o?.actualCents,
     actualLandDate: o?.actualLandDate,
@@ -145,7 +148,7 @@ export function payOccurrences(
     seen.add(dated);
     out.push(buildPay(stream, dated, o, linkOf(dated)));
   }
-  for (const o of mine) if (!seen.has(o.datedDate)) out.push(buildPay(stream, o.datedDate, o, linkOf(o.datedDate)));
+  for (const o of mine) if (!seen.has(o.datedDate)) out.push(buildPay(stream, o.datedDate, o, linkOf(o.datedDate), true));
   return out
     .filter((p) => p.landDate >= from && p.landDate <= to)
     .sort((a, b) => a.landDate.localeCompare(b.landDate) || a.label.localeCompare(b.label));

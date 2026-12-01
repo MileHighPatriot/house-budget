@@ -8,7 +8,7 @@ import { addDays, diffDays, fmtDay, fmtWeekday, isDate, nowLocal } from '../lib/
 import { childrenOf, recompute, topCategories, typicalCategories } from '../lib/categories';
 import { nextGoalOrder } from '../lib/goals';
 import { fmt, toInput } from '../lib/money';
-import { archiveStream, expectNext, expectPay, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
+import { addExtraPay, archiveStream, expectNext, expectPay, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
 import {
   allPay, amountOn, nextOpenDue, occurrences, payFor, type Occurrence, type PayOccurrence,
 } from '../lib/schedule';
@@ -145,10 +145,11 @@ export function incomeSpec(ctx: Ctx, tx?: Transaction): FormSpec {
     fields: [
       { key: 'source', label: 'From', type: 'select', options: sources },
       { key: 'amount', label: 'Amount', type: 'money' },
-      { key: 'date', label: 'Date it landed', type: 'date' },
+      { key: 'date', label: 'Date it landed (or will land)', type: 'date' },
       { key: 'note', label: 'Note', type: 'text', optional: true },
+      ...(tx ? [] : [{ key: 'extra', label: 'An extra check that has not landed yet (a bonus)', type: 'toggle' as const }]),
     ],
-    values: { source: sources[0].value, amount: tx ? toInput(tx.amountCents) : '', date: tx?.date ?? ctx.today, note: tx?.note ?? '' },
+    values: { extra: false, source: sources[0].value, amount: tx ? toInput(tx.amountCents) : '', date: tx?.date ?? ctx.today, note: tx?.note ?? '' },
     submitLabel: tx ? 'Save' : 'Add income',
     onSubmit: (v) => {
       const cents = Math.abs(money(v.amount));
@@ -156,6 +157,14 @@ export function incomeSpec(ctx: Ctx, tx?: Transaction): FormSpec {
       if (cents === 0) return 'Amount: enter more than zero.';
       if (!isDate(date)) return 'Date: pick a date.';
       const stream = ctx.data.streams.find((s) => s.id === str(v.source));
+      if (!tx && v.extra === true) {
+        if (!stream) return 'From: pick whose check it is.';
+        const made = addExtraPay(ctx.data, stream.id, date, cents, str(v.note));
+        if (typeof made === 'string') return made;
+        ctx.update((d) => { const next = addExtraPay(d, stream.id, date, cents, str(v.note)); return typeof next === 'string' ? d : next; });
+        ctx.toast(`Expecting ${fmt(cents)} on ${fmtDay(date)}`);
+        return;
+      }
       if (!stream) {
         const next: Transaction = { id: tx?.id ?? randomId(), date, amountCents: cents, note: str(v.note) };
         ctx.update((d) => upsert(d, 'transactions', next));
@@ -477,8 +486,8 @@ export function landedSpec(ctx: Ctx, pay: PayOccurrence): FormSpec {
       { label: 'Find match', keepOpen: true, run: () => openTargetMatch(ctx, { type: 'pay', streamId: pay.streamId, datedDate: pay.datedDate }) },
       ...(pay.overrideId
         ? [{
-            label: landed ? 'Undo landed' : pay.ownAmount ? 'Back to the planning amount' : 'Back to expected',
-            run: () => { ctx.update((d) => undoLanded(d, pay.streamId, pay.datedDate)); ctx.toast(pay.ownAmount ? 'Back to the planning amount' : 'Back to expected'); },
+            label: pay.extra ? 'Remove this extra check' : landed ? 'Undo landed' : pay.ownAmount ? 'Back to the planning amount' : 'Back to expected',
+            run: () => { ctx.update((d) => undoLanded(d, pay.streamId, pay.datedDate)); ctx.toast(pay.extra ? 'Extra check removed' : pay.ownAmount ? 'Back to the planning amount' : 'Back to expected'); },
           }]
         : []),
       ...(pay.status === 'expected'

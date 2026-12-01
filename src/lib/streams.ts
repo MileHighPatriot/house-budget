@@ -63,3 +63,18 @@ export function expectNext(
     .map((p) => p.datedDate);
   return { data: dates.reduce((d, dated) => expectPay(d, streamId, dated, cents), data), dates };
 }
+
+/**
+ * An extra check that has not landed yet (a bonus), expected on landDate. It
+ * belongs to the stream but sits outside its regular paydays. Returns a
+ * message when the stream already has a payday landing that day.
+ */
+export function addExtraPay(data: AppData, streamId: string, landDate: ISODate, cents: number, note: string): AppData | string {
+  const stream = data.streams.find((s) => s.id === streamId);
+  if (!stream) return 'Pick whose check it is.';
+  const dated = addDays(landDate, stream.landOffsetDays);
+  if (payFor(data, stream, addDays(landDate, -30), addDays(landDate, 30)).some((p) => p.datedDate === dated)) {
+    return `${stream.label} already has a payday landing that day. Change that one instead.`;
+  }
+  return patchPay(data, streamId, dated, { status: 'expected', actualCents: cents, note: note.trim() || 'Extra check' });
+}
