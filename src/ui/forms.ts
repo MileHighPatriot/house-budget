@@ -738,9 +738,10 @@ export function snapshotSpec(ctx: Ctx): FormSpec {
   };
 }
 
-/** Next still-expected payday for each person (a check and tips that land the same day count together). */
+/** Next still-expected payday for each person, from the streams that are in the forecast (a check and tips that land the same day count together). */
 export function nextPaydays(data: AppData, todayDate: string) {
-  const upcoming = allPay(data, todayDate, addDays(todayDate, 45)).filter((p) => p.status === 'expected');
+  // only pay that is in the forecast: a paused stream (tips left out) is not expected money
+  const upcoming = allPay(data, todayDate, addDays(todayDate, 45), true).filter((p) => p.status === 'expected');
   return earnersOf(data).map((owner) => {
     const mine = upcoming.filter((p) => p.owner === owner);
     const first = mine[0];
