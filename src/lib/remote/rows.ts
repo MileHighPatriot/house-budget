@@ -74,6 +74,8 @@ export const TABLES: Record<SyncTable, TableSpec> = {
       schedule:
         row.schedule_type === 'twice-monthly' ? { type: 'twice-monthly', days: row.schedule_days }
         : row.schedule_type === 'once' ? { type: 'once', date: row.schedule_date }
+        : row.schedule_type === 'daily' ? { type: 'daily' }
+        : row.schedule_type === 'weekly' || row.schedule_type === 'two-weeks' || row.schedule_type === 'two-months' ? { type: row.schedule_type, date: row.schedule_date }
         : { type: 'monthly', day: row.schedule_day },
     }),
   },

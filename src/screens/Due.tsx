@@ -6,8 +6,8 @@ import {
 } from '../lib/dates';
 import { horizonEnd } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
-import { flagsFor, nextOpenDue, occurrences, showDate, showDates, type Occurrence } from '../lib/schedule';
-import type { Obligation, Schedule } from '../lib/types';
+import { flagsFor, nextOpenDue, occurrences, scheduleText, showDate, showDates, type Occurrence } from '../lib/schedule';
+import type { Obligation } from '../lib/types';
 import { BillRow, Confirm, Estimate } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { billSpec, occurrenceSpec } from '../ui/forms';
@@ -22,16 +22,6 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'confirm', label: 'Confirm' },
 ];
 
-const ordinal = (n: number) => {
-  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
-  return `${n}${tail}`;
-};
-const scheduleText = (s: Schedule): string =>
-  s.type === 'once'
-    ? `One time, due ${fmtFull(s.date)}`
-    : s.type === 'monthly'
-      ? `Due the ${ordinal(s.day)} each month`
-      : `Due the ${ordinal(s.days[0])} and ${ordinal(s.days[1])} each month`;
 const billAmount = (o: Obligation) => (o.amountUnknown ? 'enter amount' : fmt(o.amountCents));
 
 function OpenItems({ open, pending }: { open: Occurrence[]; pending: Obligation[] }) {

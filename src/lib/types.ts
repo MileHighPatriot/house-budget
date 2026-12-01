@@ -85,9 +85,13 @@ export interface PayOverride extends Stamped {
 export type Schedule =
   | { type: 'monthly'; day: number }
   | { type: 'twice-monthly'; days: [number, number] }
-  | { type: 'once'; date: ISODate };
+  | { type: 'once'; date: ISODate }
+  | { type: 'daily' }
+  /** Every 7 or 14 days, counted from `date`; every other month on `date`'s day of the month. */
+  | { type: 'weekly' | 'two-weeks' | 'two-months'; date: ISODate };
 
-export type ObligationKind = 'bill' | 'card' | 'loan' | 'subscription' | 'one-time';
+/** 'expense' is spending that repeats (food each week): it is planned like a bill, but one that goes by unticked is taken as spent. */
+export type ObligationKind = 'bill' | 'card' | 'loan' | 'subscription' | 'one-time' | 'expense';
 
 export interface AmountChange {
   from: ISODate;

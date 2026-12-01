@@ -26,6 +26,20 @@ const STATUS_OPTIONS = [
   { value: 'confirm', label: 'Needs confirming' },
 ];
 const wordList = (v: Values[string] | undefined): string[] => str(v).split(',').map((w) => w.trim()).filter(Boolean);
+/** How a bill or a repeating expense can come due. */
+const SCHEDULE_OPTIONS = [
+  { value: 'daily', label: 'Every day' },
+  { value: 'weekly', label: 'Every week' },
+  { value: 'two-weeks', label: 'Every two weeks' },
+  { value: 'twice-monthly', label: 'Twice a month' },
+  { value: 'monthly', label: 'Every month' },
+  { value: 'two-months', label: 'Every two months' },
+  { value: 'once', label: 'One time' },
+];
+const ANCHORED = ['weekly', 'two-weeks', 'two-months'];
+const KIND_LABEL: Record<Obligation['kind'], string> = {
+  bill: 'bill', card: 'card', loan: 'loan', subscription: 'subscription', 'one-time': 'one-time', expense: 'expense (spending that repeats)',
+};
 const dayOk = (v: Values[string]) => /^\d+$/.test(str(v)) && Number(str(v)) >= 1 && Number(str(v)) <= 31;
 
 export const confirmSpec = (title: string, note: string, label: string, run: () => void): FormSpec => ({
@@ -51,8 +65,13 @@ export function expenseSpec(ctx: Ctx, tx?: Transaction): FormSpec {
       { key: 'category', label: 'Category', type: 'select', options },
       { key: 'date', label: 'Date', type: 'date' },
       { key: 'note', label: 'Note', type: 'text', optional: true },
+      ...(tx ? [] : [
+        { key: 'repeat', label: 'Repeats', type: 'select' as const, options: [{ value: 'no', label: 'No, just this once' }, ...SCHEDULE_OPTIONS.filter((o) => o.value !== 'once')] },
+        { key: 'name', label: 'Name for the repeating expense', type: 'text' as const, optional: true, placeholder: 'Food', showIf: (v: Values) => v.repeat !== 'no' },
+      ]),
     ],
     values: {
+      repeat: 'no', name: '',
       amount: tx ? toInput(-tx.amountCents) : '',
       category: tx?.categoryId ?? groceries?.id ?? options[0]?.value ?? '',
       date: tx?.date ?? ctx.today,
@@ -63,6 +82,27 @@ export function expenseSpec(ctx: Ctx, tx?: Transaction): FormSpec {
       const cents = Math.abs(money(v.amount));
       if (cents === 0) return 'Amount: enter more than zero.';
       if (!isDate(str(v.date))) return 'Date: pick a date.';
+      const repeat = tx ? 'no' : str(v.repeat);
+      if (repeat !== 'no') {
+        // Spending that repeats is planned ahead like a bill, starting on the date given.
+        const date = str(v.date);
+        const day = Number(date.slice(8));
+        const schedule: Schedule =
+          repeat === 'daily' ? { type: 'daily' }
+          : repeat === 'monthly' ? { type: 'monthly', day }
+          : repeat === 'twice-monthly' ? { type: 'twice-monthly', days: day <= 15 ? [day, day + 15] : [day - 15, day] }
+          : { type: repeat as 'weekly' | 'two-weeks' | 'two-months', date };
+        const category = ctx.data.categories.find((c) => c.id === str(v.category));
+        const name = str(v.name) || str(v.note) || category?.name || 'Expense';
+        const ob: Obligation = {
+          id: randomId(), name, kind: 'expense', amountCents: cents, amountStatus: 'estimate', schedule,
+          includeInForecast: true, review: 'done', status: 'active', startDate: date,
+          ...(category ? { categoryId: category.id } : {}), notes: str(v.note),
+        };
+        ctx.update((d) => upsert(d, 'obligations', ob));
+        ctx.toast(`${name}: ${fmt(cents)}, ${SCHEDULE_OPTIONS.find((o) => o.value === repeat)!.label.toLowerCase()}. It is on the Due screen.`);
+        return;
+      }
       const next: Transaction = {
         id: tx?.id ?? randomId(), date: str(v.date), amountCents: -cents,
         categoryId: str(v.category) || undefined, note: str(v.note),
@@ -141,23 +181,21 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
   const s = ob?.schedule;
   // the next due date still to settle: where "change when I pay" applies
   const next = ob ? nextOpenDue(ctx.data, ob.id, ctx.today) : undefined;
-  const monthlyOrTwice = (v: Values) => v.sched !== 'once';
+  const monthlyOrTwice = (v: Values) => v.sched === 'monthly' || v.sched === 'twice-monthly';
+  const anchored = (v: Values) => ANCHORED.includes(str(v.sched));
   const fields: Field[] = [
     { key: 'name', label: 'Name', type: 'text' },
     { key: 'amount', label: 'Amount (leave blank if unknown)', type: 'money', optional: true },
     { key: 'status', label: 'Amount is', type: 'select', options: STATUS_OPTIONS },
     {
       key: 'kind', label: 'Kind', type: 'select',
-      options: ['bill', 'card', 'loan', 'subscription', 'one-time'].map((k) => ({ value: k, label: k })),
+      options: (Object.keys(KIND_LABEL) as Obligation['kind'][]).map((k) => ({ value: k, label: KIND_LABEL[k] })),
     },
     {
       key: 'sched', label: 'Schedule', type: 'select',
-      options: [
-        { value: 'monthly', label: 'Every month' },
-        { value: 'twice-monthly', label: 'Twice a month' },
-        { value: 'once', label: 'One time' },
-      ],
+      options: SCHEDULE_OPTIONS,
     },
+    { key: 'first', label: 'A day it is due (it repeats from this day)', type: 'date', showIf: anchored },
     { key: 'day', label: 'Due day of the month', type: 'number', showIf: monthlyOrTwice },
     { key: 'day2', label: 'Second due day', type: 'number', showIf: (v) => v.sched === 'twice-monthly' },
     { key: 'date', label: 'Due date', type: 'date', showIf: (v) => v.sched === 'once' },
@@ -183,6 +221,7 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       day: s?.type === 'monthly' ? String(s.day) : s?.type === 'twice-monthly' ? String(s.days[0]) : '1',
       day2: s?.type === 'twice-monthly' ? String(s.days[1]) : '15',
       date: s?.type === 'once' ? s.date : ctx.today,
+      first: s && 'date' in s && s.type !== 'once' ? s.date : ctx.today,
       lateDay: ob?.lateAfterDay ? String(ob.lateAfterDay) : '',
       lateFee: ob?.lateFeeCents ? toInput(ob.lateFeeCents) : '',
       include: ob?.includeInForecast ?? true,
@@ -199,6 +238,11 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       if (v.sched === 'once') {
         if (!isDate(str(v.date))) return 'Due date: pick a date.';
         schedule = { type: 'once', date: str(v.date) };
+      } else if (v.sched === 'daily') {
+        schedule = { type: 'daily' };
+      } else if (anchored(v)) {
+        if (!isDate(str(v.first))) return 'A day it is due: pick a date.';
+        schedule = { type: str(v.sched) as 'weekly' | 'two-weeks' | 'two-months', date: str(v.first) };
       } else {
         if (!dayOk(v.day)) return 'Due day: enter 1 to 31.';
         if (v.sched === 'twice-monthly') {

@@ -35,9 +35,9 @@ const splitKey = (key: string): [string, ISODate] => {
 /** The Friday on or before a date: a week runs Friday to Thursday. */
 export const payWeekStart = (d: ISODate): ISODate => addDays(d, -((weekday(d) + 2) % 7));
 
-/** A bill that has to be paid unless someone says otherwise: a bill, a loan, or anything with a late fee. */
+/** A bill that has to be paid unless someone says otherwise: a bill, a loan, repeating spending, or anything with a late fee. */
 export const defaultMust = (ob: Obligation): boolean =>
-  ob.kind === 'bill' || ob.kind === 'loan' || !!ob.lateFeeCents;
+  ob.kind === 'bill' || ob.kind === 'loan' || ob.kind === 'expense' || !!ob.lateFeeCents;
 
 const occAt = (data: AppData, obligationId: string, dueDate: ISODate): Occurrence | undefined =>
   occurrences(data, dueDate, dueDate).find((o) => o.obligationId === obligationId);

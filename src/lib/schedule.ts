@@ -1,7 +1,7 @@
 // Turns income streams and bills into dated occurrences. Only differences from
 // the generated default are stored (the overrides).
 
-import { addDays, clampedDate, diffDays, parts } from './dates';
+import { addDays, clampedDate, diffDays, fmtDay, fmtFull, parts, weekday } from './dates';
 import type {
   AmountStatus, AppData, IncomeStream, ISODate, Obligation, OccurrenceOverride,
   OccurrenceStatus, Owner, PayOverride, PayStatus, PlanKind, PlanPart, Schedule, Transaction,
@@ -172,12 +172,22 @@ export function allPay(data: AppData, from: ISODate, to: ISODate, forecastOnly =
 export function dueDates(schedule: Schedule, from: ISODate, to: ISODate): ISODate[] {
   if (from > to) return [];
   if (schedule.type === 'once') return schedule.date >= from && schedule.date <= to ? [schedule.date] : [];
-  const days = schedule.type === 'monthly' ? [schedule.day] : schedule.days;
+  if (schedule.type === 'daily' || schedule.type === 'weekly' || schedule.type === 'two-weeks') {
+    const step = schedule.type === 'daily' ? 1 : schedule.type === 'weekly' ? 7 : 14;
+    const anchor = schedule.type === 'daily' ? from : schedule.date;
+    const list: ISODate[] = [];
+    for (let d = addDays(anchor, Math.ceil(diffDays(from, anchor) / step) * step); d <= to; d = addDays(d, step)) list.push(d);
+    return list;
+  }
+  const anchor = schedule.type === 'two-months' ? parts(schedule.date) : null;
+  const days = schedule.type === 'monthly' ? [schedule.day] : anchor ? [anchor.day] : (schedule as { days: number[] }).days;
   const out = new Set<ISODate>();
   let { y, m } = parts(from);
   const end = parts(to);
   while (y < end.y || (y === end.y && m <= end.m)) {
-    for (const day of days) {
+    // every other month, in step with the month it started in
+    const onMonth = !anchor || ((y * 12 + m - (anchor.y * 12 + anchor.m)) % 2 + 2) % 2 === 0;
+    for (const day of onMonth ? days : []) {
       const d = clampedDate(y, m, day);
       if (d >= from && d <= to) out.add(d);
     }
@@ -315,11 +325,13 @@ function planPayments(parts: PlanPart[], paidCents: number, remainingCents: numb
   return { states, payments: remainingCents > 0 ? payments.filter((p) => p.cents > 0) : [] };
 }
 
-function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link, storedOnly = false): Occurrence {
+function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link, storedOnly = false, asOf?: ISODate): Occurrence {
   const base = amountOn(ob, dueDate);
   const lateDate = lateDateFor(ob, dueDate);
   const amountCents = o?.amountCents ?? base.amountCents;
-  const storedStatus = o?.status ?? 'unpaid';
+  // Repeating spending that went by untouched before the balance was read is in that balance already: it is not owed.
+  const lapsed = ob.kind === 'expense' && !o && !link && asOf !== undefined && dueDate < asOf;
+  const storedStatus = o?.status ?? (lapsed ? 'skipped' : 'unpaid');
   // Matched rows pay the bill: fully when they reach the amount (within tolerance), partly otherwise.
   const matched = link?.cents ?? 0;
   const covered = !!link && matched >= amountCents - billTolerance(ob, amountCents);
@@ -377,6 +389,7 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurren
   const out: Occurrence[] = [];
   const matched = links(data).bills;
   const linkOf = (ob: Obligation, due: ISODate) => matched.get(linkKey(ob.id, due));
+  const asOf = data.accounts[0]?.balanceAsOf.slice(0, 10);
   for (const ob of data.obligations) {
     if (ob.status !== 'active') continue;
     const mine = data.occurrenceOverrides.filter((o) => o.obligationId === ob.id);
@@ -385,7 +398,7 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurren
     const start = ob.startDate > from ? ob.startDate : from;
     for (const due of dueDates(ob.schedule, start, to)) {
       seen.add(due);
-      out.push(buildOccurrence(ob, due, byDue.get(due), linkOf(ob, due)));
+      out.push(buildOccurrence(ob, due, byDue.get(due), linkOf(ob, due), false, asOf));
     }
     for (const o of mine) {
       if (!seen.has(o.dueDate) && o.dueDate >= from && o.dueDate <= to) out.push(buildOccurrence(ob, o.dueDate, o, linkOf(ob, o.dueDate), true));
@@ -410,9 +423,30 @@ export const showDates = (occ: Occurrence): ISODate[] =>
 /** Still expected to come out of the account. */
 export const countsInForecast = (occ: Occurrence): boolean => occ.included && occ.status === 'unpaid';
 
-/** What one month of a bill costs (twice-monthly counts twice, one-time counts zero). */
-export const monthlyCents = (ob: Obligation): number =>
-  ob.schedule.type === 'once' ? 0 : ob.amountCents * (ob.schedule.type === 'twice-monthly' ? 2 : 1);
+/** How many times a schedule comes due in an average month. */
+const PER_MONTH: Record<Schedule['type'], number> = {
+  once: 0, monthly: 1, 'twice-monthly': 2, 'two-months': 0.5, daily: 365 / 12, weekly: 52 / 12, 'two-weeks': 26 / 12,
+};
+/** What an average month of a bill costs (one-time counts zero). */
+export const monthlyCents = (ob: Obligation): number => Math.round(ob.amountCents * PER_MONTH[ob.schedule.type]);
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ordinal = (n: number) => {
+  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
+  return `${n}${tail}`;
+};
+/** "Every Friday", "Due the 8th each month". */
+export function scheduleText(s: Schedule): string {
+  switch (s.type) {
+    case 'once': return `One time, due ${fmtFull(s.date)}`;
+    case 'monthly': return `Due the ${ordinal(s.day)} each month`;
+    case 'twice-monthly': return `Due the ${ordinal(s.days[0])} and ${ordinal(s.days[1])} each month`;
+    case 'daily': return 'Every day';
+    case 'weekly': return `Every ${WEEKDAY_NAMES[weekday(s.date)]}`;
+    case 'two-weeks': return `Every other ${WEEKDAY_NAMES[weekday(s.date)]}, counted from ${fmtDay(s.date)}`;
+    case 'two-months': return `Every two months on the ${ordinal(parts(s.date).day)}, counted from ${fmtDay(s.date)}`;
+  }
+}
 
 export interface Flags {
   overdue: boolean;
