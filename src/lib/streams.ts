@@ -78,3 +78,26 @@ export function addExtraPay(data: AppData, streamId: string, landDate: ISODate, 
   }
   return patchPay(data, streamId, dated, { status: 'expected', actualCents: cents, note: note.trim() || 'Extra check' });
 }
+
+/**
+ * Expect the first payday of each month at its own amount, for the next
+ * `months` calendar months after this one (a first check that carries the
+ * month's card tips). Only paydays still expected are touched. Returns the
+ * data and the paydays it set.
+ */
+export function expectFirstOfMonth(
+  data: AppData, streamId: string, cents: number, months: number, todayDate: ISODate,
+): { data: AppData; dates: ISODate[] } {
+  const stream = data.streams.find((s) => s.id === streamId);
+  if (!stream) return { data, dates: [] };
+  const thisMonth = todayDate.slice(0, 7);
+  const firsts = new Map<string, ISODate>();
+  // paydays come back in land-date order, so the first seen in a month is that month's first
+  for (const p of payFor(data, stream, todayDate, addDays(todayDate, 31 * (Math.floor(months) + 1)))) {
+    const month = p.landDate.slice(0, 7);
+    if (month <= thisMonth || firsts.has(month) || firsts.size >= Math.floor(months)) continue;
+    firsts.set(month, p.status === 'expected' && !p.extra ? p.datedDate : '');
+  }
+  const dates = [...firsts.values()].filter(Boolean);
+  return { data: dates.reduce((d, dated) => expectPay(d, streamId, dated, cents), data), dates };
+}

@@ -91,3 +91,33 @@ describe('an extra check that has not landed yet', () => {
     expect(typeof addExtraPay(start, s.id, regular.landDate, 5000, '')).toBe('string');
   });
 });
+
+describe('the first check of each month', () => {
+  test('only the first payday of each later month is set; the rest keep the planning amount', async () => {
+    const { expectFirstOfMonth } = await import('../src/lib/streams');
+    const start = seed();
+    const s = weekly(start);
+    const { data, dates } = expectFirstOfMonth(start, s.id, 90000, 3, TODAY); // today is Nov 29
+    expect(dates).toEqual(['2026-12-04', '2027-01-01', '2027-02-05']);
+    const pays = payFor(data, s, TODAY, '2027-03-31');
+    expect(pays.filter((p) => p.ownAmount).map((p) => [p.datedDate, p.cents])).toEqual([
+      ['2026-12-04', 90000], ['2027-01-01', 90000], ['2027-02-05', 90000],
+    ]);
+    expect(pays.filter((p) => !p.ownAmount).every((p) => p.cents === s.plannedCents)).toBe(true);
+    // twelve months gives twelve paydays, none in the current month
+    const year = expectFirstOfMonth(start, s.id, 90000, 12, TODAY).dates;
+    expect(year).toHaveLength(12);
+    expect(year.every((d) => d > '2026-11-30')).toBe(true);
+    expect(new Set(year.map((d) => d.slice(0, 7))).size).toBe(12);
+  });
+
+  test('a first check that already landed is left alone', async () => {
+    const { expectFirstOfMonth } = await import('../src/lib/streams');
+    const start = seed();
+    const s = weekly(start);
+    const landed = markLanded(start, s.id, '2026-12-04', 50000, '2026-12-04');
+    const { data, dates } = expectFirstOfMonth(landed, s.id, 90000, 2, TODAY);
+    expect(dates).toEqual(['2027-01-01']);
+    expect(payFor(data, s, '2026-12-04', '2026-12-04')[0].cents).toBe(50000);
+  });
+});

@@ -8,7 +8,7 @@ import { addDays, diffDays, fmtDay, fmtWeekday, isDate, nowLocal } from '../lib/
 import { childrenOf, recompute, topCategories, typicalCategories } from '../lib/categories';
 import { nextGoalOrder } from '../lib/goals';
 import { fmt, toInput } from '../lib/money';
-import { addExtraPay, archiveStream, expectNext, expectPay, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
+import { addExtraPay, archiveStream, expectFirstOfMonth, expectNext, expectPay, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
 import {
   allPay, amountOn, nextOpenDue, occurrences, payFor, type Occurrence, type PayOccurrence,
 } from '../lib/schedule';
@@ -463,6 +463,29 @@ export function expectNextSpec(ctx: Ctx, stream: IncomeStream): FormSpec {
   };
 }
 
+/** The first check of each month at its own amount (it carries the month's card tips, say). */
+export function expectFirstSpec(ctx: Ctx, stream: IncomeStream): FormSpec {
+  return {
+    title: `${stream.label}: first check of the month`,
+    note: `Sets the first payday of each month, starting next month, to its own amount. The other checks stay at the planning amount (${fmt(stream.plannedCents)}). Run it again later to carry it further out.`,
+    fields: [
+      { key: 'amount', label: 'Amount for the first check of each month', type: 'money' },
+      { key: 'months', label: 'For how many months', type: 'number' },
+    ],
+    values: { amount: '', months: '12' },
+    submitLabel: 'Set these checks',
+    onSubmit: (v) => {
+      const months = Number(str(v.months));
+      if (months < 1 || months > 24) return 'For how many months: enter 1 to 24.';
+      const cents = Math.abs(money(v.amount));
+      const made = expectFirstOfMonth(ctx.data, stream.id, cents, months, ctx.today);
+      if (made.dates.length === 0) return 'No first-of-the-month paydays are waiting in that stretch.';
+      ctx.update((d) => expectFirstOfMonth(d, stream.id, cents, months, ctx.today).data);
+      ctx.toast(`${made.dates.length === 1 ? '1 first check' : `${made.dates.length} first checks`} set to ${fmt(cents)}`);
+    },
+  };
+}
+
 export function landedSpec(ctx: Ctx, pay: PayOccurrence): FormSpec {
   const landed = pay.status === 'landed';
   return {
@@ -551,7 +574,10 @@ export function streamSpec(ctx: Ctx, stream?: IncomeStream): FormSpec {
       ctx.toast(stream ? 'Stream saved' : 'Stream added');
     },
     topActions: stream && !stream.archived
-      ? [{ label: 'Different amount for the next few checks', keepOpen: true, run: () => ctx.openForm(expectNextSpec(ctx, stream)) }]
+      ? [
+          { label: 'Different amount for the next few checks', keepOpen: true, run: () => ctx.openForm(expectNextSpec(ctx, stream)) },
+          { label: 'Different amount for the first check of each month', keepOpen: true, run: () => ctx.openForm(expectFirstSpec(ctx, stream)) },
+        ]
       : undefined,
     actions: stream
       ? [
