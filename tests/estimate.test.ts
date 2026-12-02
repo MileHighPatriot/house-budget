@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { setOccurrenceStatus, setPayDate } from '../src/lib/actions';
 import { weekday } from '../src/lib/dates';
 import {
-  applyDraft, dayInWeek, draftChanges, emptyDraft, estimateWeeks, fillFromDue, maxWeeks, moveKey, payWeekStart, place, placeable,
+  applyDraft, dayInWeek, draftChanges, emptyDraft, estimateWeeks, fillFromDue, maxWeeks, moveKey, moveTo, payWeekStart, place, placeable,
   pruneDraft, setPlacement, unplace, type Draft,
 } from '../src/lib/estimate';
 import { forecast } from '../src/lib/forecast';
@@ -211,5 +211,34 @@ describe('the Due tab\'s dates', () => {
     const list = placeable(data, emptyDraft(), TODAY);
     expect(list.map((b) => b.when)).toEqual([...list.map((b) => b.when)].sort());
     expect(list.findIndex((b) => b.key === phone(data).key)).toBeGreaterThan(list.findIndex((b) => b.when > DUE));
+  });
+});
+
+describe('moving a placed bill to another week', () => {
+  test('the whole bill leaves one week and lands in the other', () => {
+    const data = seed();
+    const cents = bill(data, NAME).amountCents;
+    const before = lefts(data, emptyDraft());
+    const placed = place(emptyDraft(), phone(data), W2, cents);
+    const moved = moveTo(placed, phone(data, placed), W2, W4);
+    expect(moved.placed[phone(data).key]).toEqual([{ week: W4, cents }]);
+    expect(lefts(data, moved).map((v, i) => before[i] - v)).toEqual([0, 0, 0, cents, cents, cents]);
+    expect(occOf(applyDraft(data, moved, TODAY)).payDate).toBe(W4);
+    // moving it earlier works the same way
+    const back = moveTo(moved, phone(data, moved), W4, W2);
+    expect(back.placed).toEqual(placed.placed);
+  });
+
+  test('a part moves with its amount, joins what is already in the other week, and never passes the bill', () => {
+    const data = seed();
+    const cents = bill(data, NAME).amountCents;
+    let draft = place(emptyDraft(), phone(data), W2, 5000);
+    draft = place(draft, phone(data, draft), W3, 3000);
+    const joined = moveTo(draft, phone(data, draft), W2, W3);
+    expect(joined.placed[phone(data).key]).toEqual([{ week: W3, cents: 8000 }]);
+    const changed = moveTo(draft, phone(data, draft), W2, W4, 999999);
+    expect(changed.placed[phone(data).key]).toEqual([{ week: W3, cents: 3000 }, { week: W4, cents: cents - 3000 }]);
+    // the same week with a new amount is just a change of amount
+    expect(moveTo(draft, phone(data, draft), W2, W2, 6000).placed[phone(data).key]).toEqual([{ week: W2, cents: 6000 }, { week: W3, cents: 3000 }]);
   });
 });

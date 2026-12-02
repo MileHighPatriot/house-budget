@@ -119,6 +119,17 @@ export function place(draft: Draft, bill: Placeable, week: ISODate, cents: numbe
 
 export const unplace = (draft: Draft, bill: Placeable, week: ISODate): Draft => setPlacement(draft, bill, week, 0);
 
+/**
+ * Moves what a bill has in one week to another week, at `cents` (what it had
+ * there when not given). Anything of it already in the other week is added to.
+ */
+export function moveTo(draft: Draft, bill: Placeable, from: ISODate, to: ISODate, cents?: number): Draft {
+  const here = (draft.placed[bill.key] ?? []).find((p) => p.week === from)?.cents ?? 0;
+  const amount = cents ?? here;
+  if (from === to) return setPlacement(draft, bill, from, amount);
+  return place(unplace(draft, bill, from), bill, to, amount);
+}
+
 export interface WeekPay {
   key: string;
   streamId: string;

@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { addDays, fmtDay, fmtWeekday } from '../lib/dates';
 import {
   applyDraft, draftChanges, emptyDraft, estimateWeeks, fillFromDue, isEmptyDraft, maxWeeks, payWeekStart, place, placeable,
-  pruneDraft, setPlacement, unplace, type Placeable, type Week, type WeekBill, type WeekPay,
+  moveTo, pruneDraft, unplace, type Placeable, type Week, type WeekBill, type WeekPay,
 } from '../lib/estimate';
 import { estimateStore } from '../lib/estimateStore';
 import { fmt, fmtWhole, parseMoney, toInput } from '../lib/money';
@@ -44,24 +44,29 @@ function guessSpec(pay: WeekPay): FormSpec {
   };
 }
 
-/** Change how much of a bill is in a week, or take it out. */
-function amountSpec(line: WeekBill, week: Week): FormSpec {
+/** Move a placed bill to another week, change how much of it is in the week, or take it out. */
+function placedSpec(line: WeekBill, week: Week, weeks: Week[], today: ISODate, say: (text: string) => void): FormSpec {
   const { bill } = line;
   const room = bill.leftCents + line.cents;
+  const name = (w: Week) => (w.start === payWeekStart(today) ? `This week (${weekRange(w)})` : weekRange(w));
   return {
-    title: `${bill.occ.name} in ${weekRange(week)}`,
+    title: bill.occ.name,
     note: bill.wholeOnly
       ? `${fmt(bill.owedCents)} is still owed on this bill. Part of it is already paid, so it goes in whole.`
-      : `The bill is ${fmt(bill.owedCents)}, ${whenText(bill)}. Up to ${fmt(room)} can go in this week.`,
-    fields: bill.wholeOnly ? [] : [{ key: 'amount', label: 'Amount in this week', type: 'money' }],
-    values: { amount: toInput(line.cents) },
-    submitLabel: bill.wholeOnly ? 'Keep it' : 'Save',
+      : `The bill is ${fmt(bill.owedCents)}, ${whenText(bill)}. Up to ${fmt(room)} can go in one week.`,
+    fields: [
+      { key: 'week', label: 'Pay it in the week of', type: 'select', options: weeks.map((w) => ({ value: w.start, label: `${name(w)} · ${fmt(w.leftCents)} left` })) },
+      ...(bill.wholeOnly ? [] : [{ key: 'amount', label: 'Amount', type: 'money' as const }]),
+    ],
+    values: { week: week.start, amount: toInput(line.cents) },
     onSubmit: (v) => {
-      if (bill.wholeOnly) return;
-      const cents = Math.abs(money(v.amount));
+      const cents = bill.wholeOnly ? line.cents : Math.abs(money(v.amount));
       if (cents === 0) return 'Enter an amount above zero, or use “Take out of this week”.';
       if (cents > room) return `That is more than is left of this bill (${fmt(room)}).`;
-      estimateStore.set((d) => setPlacement(d, bill, week.start, cents));
+      const to = str(v.week);
+      estimateStore.set((d) => moveTo(d, bill, week.start, to, cents));
+      const target = weeks.find((w) => w.start === to);
+      if (target && to !== week.start) say(`${bill.occ.name} moved to ${weekRange(target)}`);
     },
     actions: [{ label: 'Take out of this week', danger: true, run: () => estimateStore.set((d) => unplace(d, bill, week.start)) }],
   };
@@ -265,7 +270,7 @@ export function Estimate() {
         <ul className="list" data-testid="placed">
           {week.bills.map((line) => (
             <li key={line.bill.key} className="row" data-est-bill={line.bill.occ.name} data-due={line.bill.occ.dueDate} data-when={line.bill.when} data-cents={line.cents}>
-              <button type="button" className="est-body" onClick={() => ctx.openForm(amountSpec(line, week))}>
+              <button type="button" className="est-body" onClick={() => ctx.openForm(placedSpec(line, week, weeks, today, ctx.toast))}>
                 <span className="grow">
                   <span className="item-name">{line.bill.occ.name}</span>
                   <span className="sub">
@@ -279,6 +284,12 @@ export function Estimate() {
                   </span>
                 </span>
                 <span className="amount">{fmt(line.cents)}</span>
+              </button>
+              <button
+                type="button" className="btn" aria-label={`Move ${line.bill.occ.name} to another week`}
+                onClick={() => ctx.openForm(placedSpec(line, week, weeks, today, ctx.toast))}
+              >
+                Move
               </button>
               <button
                 type="button" className="more" aria-label={`Take ${line.bill.occ.name} out of this week`}
