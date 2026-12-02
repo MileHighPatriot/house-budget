@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { setOccurrenceStatus, setPayDate, setPaymentPlan, upsert } from '../src/lib/actions';
+import { addExtraPay, expectFirstOfMonth, setPaused } from '../src/lib/streams';
 import { monthSummary } from '../src/lib/forecast';
 import { evenParts } from '../src/lib/plan';
-import { monthlyCents } from '../src/lib/schedule';
-import { averageIncome, averageSpending, monthSpending, NO_CATEGORY, spendTotal, uncategorizedBills } from '../src/lib/spending';
+import { allPay, monthlyCents } from '../src/lib/schedule';
+import { averageIncome, averageIncomeByOwner, averageSpending, monthSpending, NO_CATEGORY, spendTotal, uncategorizedBills } from '../src/lib/spending';
 import { TRANSFER_ID, type AppData } from '../src/lib/types';
 import { bill, seed } from './helpers';
 
@@ -94,7 +95,21 @@ describe('going out by category, from the bills', () => {
     expect(spendTotal(averageSpending(data))).toBe(expected);
     const weekly = upsert(data, 'obligations', { ...bill(data, NAME), schedule: { type: 'weekly', date: '2026-12-04' }, amountCents: 9900 });
     expect(spendTotal(averageSpending(weekly))).toBe(expected - bill(data, NAME).amountCents + 42900);
-    expect(averageIncome(data)).toBe(data.streams.filter((s) => s.includeInForecast && !s.archived)
-      .reduce((s, x) => s + Math.round((x.plannedCents * (x.cadence === 'weekly' ? 52 : 26)) / 12), 0));
+    // income: the pay expected over the next 52 weeks, a twelfth of it
+    const year = allPay(data, '2026-11-30', '2027-11-28', true).filter((p) => p.status === 'expected' && !p.extra);
+    expect(averageIncome(data, TODAY)).toBe(averageIncomeByOwner(data, TODAY).reduce((t, o) => t + o.cents, 0));
+    expect(Math.abs(averageIncome(data, TODAY) - Math.round(year.reduce((t, p) => t + p.cents, 0) / 12))).toBeLessThanOrEqual(2);
+  });
+
+  test('the average income follows the paychecks: set amounts count, a paused stream and a one-off bonus do not', () => {
+    const data = noEveryday(seed());
+    const weekly = data.streams.find((x) => x.cadence === 'weekly')!;
+    const base = averageIncome(data, TODAY);
+    const bigger = expectFirstOfMonth(data, weekly.id, weekly.plannedCents + 12000, 12, TODAY).data;
+    expect(averageIncome(bigger, TODAY)).toBe(base + 12000);
+    expect(averageIncome(setPaused(data, weekly.id, true), TODAY)).toBeLessThan(base);
+    const bonus = addExtraPay(data, data.streams.find((x) => x.cadence === 'biweekly')!.id, '2026-12-11', 100000, 'Bonus') as AppData;
+    expect(averageIncome(bonus, TODAY)).toBe(base);
+    expect(averageIncomeByOwner(data, TODAY).map((o) => o.owner).sort()).toEqual([...new Set(data.streams.filter((x) => x.includeInForecast).map((x) => x.owner))].sort());
   });
 });

@@ -115,7 +115,7 @@ function PayChart({ stream }: { stream: IncomeStream }) {
           ))}
         </tbody>
       </table>
-      <p className="caption">Expected is the planning amount <Estimate />, the average of the last four checks.</p>
+      <p className="caption">Expected is what the plan uses for each check: the planning amount <Estimate />, or the amount set for that check.</p>
     </section>
   );
 }

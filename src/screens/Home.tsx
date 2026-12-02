@@ -3,7 +3,8 @@ import { firstShortfall, forecast } from '../lib/forecast';
 import { fmt, fmtSigned } from '../lib/money';
 import { occurrences, showDate } from '../lib/schedule';
 import { BalanceChart } from '../ui/BalanceChart';
-import { BillRow, Estimate, GoalBars, SeedCaption } from '../ui/bits';
+import { averageIncomeByOwner, averageSpending, spendTotal } from '../lib/spending';
+import { BillRow, Estimate, GoalBars } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { LastSynced } from '../ui/SyncCards';
@@ -61,7 +62,11 @@ export function Home() {
     .filter((o) => o.included && o.status === 'unpaid')
     .sort((a, b) => showDate(a).localeCompare(showDate(b)))
     .slice(0, 5);
-  const snap = data.snapshot;
+  // the typical month is worked out from the budget itself, not from the starting snapshot
+  const income = averageIncomeByOwner(data, today);
+  const outgo = averageSpending(data);
+  const typicalIn = income.reduce((s, o) => s + o.cents, 0);
+  const typicalOut = spendTotal(outgo);
   return (
     <div className="grid two">
       <div className="stack">
@@ -142,21 +147,25 @@ export function Home() {
         <GoalBars />
       </section>
 
-      <section className="card" data-testid="snapshot-card">
+      <section className="card" data-testid="typical-card" data-in={typicalIn} data-out={typicalOut}>
         <h2>Typical month</h2>
         <ul className="list">
-          <li className="row between"><span>In</span><span className="amount">{fmt(snap.incomeCents)}</span></li>
-          <li className="row between"><span>Out</span><span className="amount">{fmt(snap.outgoCents)}</span></li>
+          {income.map((o) => (
+            <li key={o.owner} className="row between"><span className="sub">In: {o.owner}</span><span className="num">{fmt(o.cents)}</span></li>
+          ))}
+          <li className="row between"><span>In</span><span className="amount">{fmt(typicalIn)}</span></li>
+          {outgo.map((g) => (
+            <li key={g.id} className="row between"><span className="sub">Out: {g.name}</span><span className="num">{fmt(g.cents)}</span></li>
+          ))}
+          <li className="row between"><span>Out</span><span className="amount">{fmt(typicalOut)}</span></li>
           <li className="row between">
             <span className="strong">Net</span>
-            <span className={`amount ${snap.netCents < 0 ? 'neg' : 'pos'}`}>{fmtSigned(snap.netCents)}</span>
-          </li>
-          <li className="row between">
-            <span className="sub grow">Net {snap.altNote}</span>
-            <span className={`amount ${snap.altNetCents < 0 ? 'neg' : 'pos'}`}>{fmtSigned(snap.altNetCents)}</span>
+            <span className={`amount ${typicalIn - typicalOut < 0 ? 'neg' : 'pos'}`}>{fmtSigned(typicalIn - typicalOut)}</span>
           </li>
         </ul>
-        <SeedCaption />
+        <p className="caption">
+          From the budget as it is now: the pay expected over the next year, and every bill in the forecast at what it costs a month. It changes when a bill or a paycheck changes.
+        </p>
       </section>
     </div>
   );

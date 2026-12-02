@@ -4,7 +4,7 @@ import { addMonths, diffDays, fmtAsOf, fmtDay, fmtMonth, fmtMonthShort, fmtWeekd
 import { firstShortfall, forecast, monthSummary, type ForecastDay } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
 import { BalanceChart, isBigBillDay } from '../ui/BalanceChart';
-import { Estimate, GoalBars, SeedCaption } from '../ui/bits';
+import { Estimate, GoalBars } from '../ui/bits';
 import { alpha, ChartBox, type Colors } from '../ui/Chart';
 import { CategoryDonut } from '../ui/CategoryDonut';
 import { useApp } from '../ui/ctx';
@@ -121,7 +121,7 @@ function InOutCard() {
   const first = diffDays(monthEnd(current), today) < 7 ? addMonths(current, 1) : current;
   const months = [0, 1, 2].map((n) => monthSummary(data, addMonths(first, n), today));
   const rows = [
-    { key: 'average', label: 'Average month', inCents: averageIncome(data), outCents: spendTotal(averageSpending(data)), projected: false },
+    { key: 'average', label: 'Average month', inCents: averageIncome(data, today), outCents: spendTotal(averageSpending(data)), projected: false },
     ...months.map((m) => ({ key: m.month, label: fmtMonthShort(m.month), inCents: m.inCents, outCents: m.outCents, projected: m.projected })),
   ];
   const build = (c: Colors): ChartConfiguration => ({
@@ -166,10 +166,10 @@ function InOutCard() {
           ))}
         </tbody>
       </table>
-      <SeedCaption>
-        Average month is planned pay against the bills as they are now. Each month counts a bill when it is paid, so moving one moves its money. Projected months use planned pay, bills in the forecast and
+      <p className="caption">
+        Average month is the pay expected over the next year against the bills as they are now. Each month counts a bill when it is paid, so moving one moves its money. Projected months use planned pay, bills in the forecast and
         {data.settings.includeEveryday ? ' the everyday allowance.' : ' no everyday allowance.'}
-      </SeedCaption>
+      </p>
     </section>
   );
 }

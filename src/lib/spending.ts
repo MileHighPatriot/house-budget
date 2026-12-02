@@ -3,7 +3,7 @@
 // the month it is paid: moving, putting off or splitting it moves the money.
 
 import { addDays, monthEnd, monthStart } from './dates';
-import { monthlyCents, occurrences } from './schedule';
+import { allPay, monthlyCents, occurrences } from './schedule';
 import type { AppData, Category, ISODate } from './types';
 
 export interface SpendLine {
@@ -130,12 +130,24 @@ export function averageSpending(data: AppData): SpendGroup[] {
 
 export const spendTotal = (groups: SpendGroup[]): number => groups.reduce((s, g) => s + g.cents, 0);
 
-/** What an average month brings in: planned pay from the streams that are in the forecast. */
-export function averageIncome(data: AppData): number {
-  return data.streams
-    .filter((s) => s.includeInForecast && !s.archived)
-    .reduce((sum, s) => sum + Math.round((s.plannedCents * (s.cadence === 'weekly' ? 52 : 26)) / 12), 0);
+/**
+ * What an average month brings in, per person: the pay expected over the next
+ * 52 weeks from the streams that are in the forecast, divided by twelve. It
+ * uses each payday's own amount where one is set (a bigger first check of the
+ * month, a short stretch), and leaves out one-off extra checks.
+ */
+export function averageIncomeByOwner(data: AppData, today: ISODate): { owner: string; cents: number }[] {
+  const totals = new Map<string, number>();
+  for (const s of data.streams) if (s.includeInForecast && !s.archived) totals.set(s.owner, totals.get(s.owner) ?? 0);
+  for (const pay of allPay(data, addDays(today, 1), addDays(today, 364), true)) {
+    if (pay.status !== 'expected' || pay.extra) continue;
+    totals.set(pay.owner, (totals.get(pay.owner) ?? 0) + pay.cents);
+  }
+  return [...totals].map(([owner, cents]) => ({ owner, cents: Math.round(cents / 12) }));
 }
+
+export const averageIncome = (data: AppData, today: ISODate): number =>
+  averageIncomeByOwner(data, today).reduce((sum, o) => sum + o.cents, 0);
 
 /** Active bills that have no category yet. */
 export const uncategorizedBills = (data: AppData) => {
