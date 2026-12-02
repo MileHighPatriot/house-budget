@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { setOccurrenceStatus, setPayDate } from '../src/lib/actions';
 import { weekday } from '../src/lib/dates';
 import {
-  applyDraft, dayInWeek, draftChanges, emptyDraft, estimateWeeks, fillFromDue, maxWeeks, moveKey, moveTo, payWeekStart, place, placeable,
+  applyDraft, dayInWeek, draftChanges, emptyDraft, estimateWeeks, fillFromDue, maxWeeks, moveKey, moveTo, payWeekStart, place, placeable, reality,
   pruneDraft, setPlacement, unplace, type Draft,
 } from '../src/lib/estimate';
 import { forecast } from '../src/lib/forecast';
@@ -95,7 +95,7 @@ describe('the worksheet', () => {
     expect(w.gapCents).toBe(data.settings.cushionCents - w.leftCents);
   });
 
-  test('a paycheck guess changes the totals but never the data', () => {
+  test('a paycheck guess changes the worksheet at once, and applying saves it as that payday\'s expected amount', () => {
     const data = seed();
     const plain = estimateWeeks(data, emptyDraft(), TODAY, 4);
     const pay = plain.flatMap((w) => w.ins).find((p) => !p.landed)!;
@@ -103,7 +103,16 @@ describe('the worksheet', () => {
     const guessed = estimateWeeks(data, draft, TODAY, 4);
     expect(guessed[3].leftCents).toBe(plain[3].leftCents + 10000);
     expect(guessed.flatMap((w) => w.ins).find((p) => p.key === pay.key)!.guessed).toBe(true);
-    expect(applyDraft(data, draft, TODAY)).toBe(data);
+    expect(data.payOverrides).toEqual(seed().payOverrides);
+    const applied = applyDraft(data, draft, TODAY);
+    // the forecast now uses the guess, so Home and the worksheet agree
+    expect(forecast(applied, TODAY).at(-1)!.balanceCents).toBe(forecast(data, TODAY).at(-1)!.balanceCents + 10000);
+    expect(estimateWeeks(applied, emptyDraft(), TODAY, 4)[3].leftCents).toBe(guessed[3].leftCents);
+    expect(draftChanges(data, draft, TODAY).changes.map((c) => c.line)).toEqual([expect.stringMatching(/: expect \$[\d,.]+ \(was \$[\d,.]+\)$/)]);
+    // a guess equal to what is already expected is nothing to save
+    expect(applyDraft(data, { ...emptyDraft(), income: { [pay.key]: pay.cents } }, TODAY)).toBe(data);
+    // a guess for a payday that is gone is dropped
+    expect(pruneDraft(data, { ...emptyDraft(), income: { 'nobody|2026-12-04': 5 } }, TODAY).income).toEqual({});
   });
 
   test('a bill dropped in its own week keeps its due date; in another week it is paid that Friday', () => {
@@ -240,5 +249,63 @@ describe('moving a placed bill to another week', () => {
     expect(changed.placed[phone(data).key]).toEqual([{ week: W3, cents: 3000 }, { week: W4, cents: cents - 3000 }]);
     // the same week with a new amount is just a change of amount
     expect(moveTo(draft, phone(data, draft), W2, W2, 6000).placed[phone(data).key]).toEqual([{ week: W2, cents: 6000 }, { week: W3, cents: 3000 }]);
+  });
+});
+
+describe('the whole picture, counting bills that are not on the worksheet', () => {
+  test('a blank worksheet looks fine, but the real weeks are the forecast', () => {
+    const data = seed();
+    const real = reality(data, emptyDraft(), TODAY, 8);
+    const days = new Map(forecast(data, TODAY).map((d) => [d.date, d.balanceCents]));
+    for (const w of real.weeks) expect(w.leftCents).toBe(days.get(w.end));
+    expect(real.looseCount).toBe(placeable(data, emptyDraft(), TODAY).length);
+    expect(real.looseCents).toBe(placeable(data, emptyDraft(), TODAY).reduce((s, b) => s + b.owedCents, 0));
+    // the worksheet itself has nothing going out
+    expect(estimateWeeks(data, emptyDraft(), TODAY, 8).every((w) => w.bills.length === 0)).toBe(true);
+  });
+
+  test('a worksheet can be covered while Due is short: the real weeks say so', () => {
+    const start = seed();
+    const poor = { ...start, accounts: [{ ...start.accounts[0], balanceCents: -100000 }] };
+    const draft = place(emptyDraft(), phone(poor), W4, bill(poor, NAME).amountCents);
+    expect(estimateWeeks(poor, draft, TODAY, 8).slice(1).some((w) => !w.short)).toBe(true);
+    const real = reality(poor, draft, TODAY, 8);
+    expect(real.firstShort).toBeDefined();
+    expect(real.looseCount).toBe(placeable(poor, draft, TODAY).length - 1);
+  });
+
+  test('the real weeks follow the worksheet: a bill moved later frees the earlier weeks for real', () => {
+    const data = seed();
+    const cents = bill(data, NAME).amountCents;
+    const before = reality(data, emptyDraft(), TODAY, 6).weeks.map((w) => w.leftCents);
+    const after = reality(data, place(emptyDraft(), phone(data), W4, cents), TODAY, 6).weeks.map((w) => w.leftCents);
+    expect(after.map((v, i) => v - before[i])).toEqual([0, cents, cents, 0, 0, 0]);
+  });
+
+  test('part of a bill on the worksheet leaves the rest counted as not placed', () => {
+    const data = seed();
+    const cents = bill(data, NAME).amountCents;
+    const all = reality(data, emptyDraft(), TODAY, 6);
+    const part = reality(data, place(emptyDraft(), phone(data), W2, 5000), TODAY, 6);
+    expect(part.looseCount).toBe(all.looseCount);
+    expect(part.looseCents).toBe(all.looseCents - 5000);
+    expect(part.weeks.map((w) => w.leftCents)).toEqual(all.weeks.map((w) => w.leftCents));
+    expect(cents).toBeGreaterThan(5000);
+  });
+
+  test('with everything placed, the worksheet and the real weeks agree', () => {
+    const data = seed();
+    const draft = fillFromDue(data, TODAY);
+    const real = reality(data, draft, TODAY, 8);
+    expect(real.looseCount).toBe(0);
+    expect(real.weeks.map((w) => w.leftCents)).toEqual(estimateWeeks(data, draft, TODAY, 8).map((w) => w.leftCents));
+  });
+
+  test('paycheck guesses are part of the real weeks, because applying saves them', () => {
+    const data = seed();
+    const pay = estimateWeeks(data, emptyDraft(), TODAY, 4).flatMap((w) => w.ins).find((p) => !p.landed)!;
+    const guessed: Draft = { ...emptyDraft(), income: { [pay.key]: pay.cents + 50000 } };
+    const plain = reality(data, emptyDraft(), TODAY, 6).weeks.map((w) => w.leftCents);
+    expect(reality(data, guessed, TODAY, 6).weeks.at(-1)!.leftCents).toBe(plain.at(-1)! + 50000);
   });
 });

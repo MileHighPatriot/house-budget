@@ -8,7 +8,8 @@ import { clearPlan, setPayDate, setPaymentPlan } from './actions';
 import { addDays, diffDays, fmtDay, maxDate, weekday } from './dates';
 import { asOfDate, horizonEnd } from './forecast';
 import { fmt } from './money';
-import { allPay, countsInForecast, linkKey, occurrences, type Occurrence } from './schedule';
+import { allPay, countsInForecast, linkKey, occurrences, payFor, type Occurrence, type PayOccurrence } from './schedule';
+import { expectPay } from './streams';
 import type { AppData, ISODate, PlanPart } from './types';
 
 /** Some or all of one due date, put in the week that starts on `week` (a Friday). */
@@ -18,7 +19,7 @@ export interface Draft {
   v: 2;
   /** By "billId|dueDate". */
   placed: Record<string, Placement[]>;
-  /** A guess for one paycheck, in cents, by "streamId|datedDate". Never saved to the data. */
+  /** A guess for one paycheck, in cents, by "streamId|datedDate". Applying the worksheet saves it as that payday's expected amount. */
   income: Record<string, number>;
 }
 
@@ -250,7 +251,7 @@ export function fillFromDue(data: AppData, today: ISODate, income: Draft['income
  * - placed whole in one week: paid that week ("moved" or "put off"), or back on its due date;
  * - placed in parts: a payment plan with a payment per week, and anything not placed on the day it is paid now;
  * - already where the draft has it, or not placed at all: left alone.
- * Paycheck guesses are not part of it.
+ * A paycheck guess is saved as the expected amount for that payday.
  */
 export function applyDraft(data: AppData, draft: Draft, today: ISODate): AppData {
   const first = payWeekStart(today);
@@ -291,7 +292,45 @@ export function applyDraft(data: AppData, draft: Draft, today: ISODate): AppData
       next = setPaymentPlan(next, obligationId, dueDate, parts, note, today);
     }
   }
+  // a paycheck guess becomes that payday's expected amount, so the forecast uses the same number
+  for (const [key, cents] of Object.entries(draft.income)) {
+    const pay = guessedPay(next, key);
+    if (pay && pay.cents !== cents) next = expectPay(next, pay.streamId, pay.datedDate, cents);
+  }
   return next;
+}
+
+/** The payday a guess is for, while it is still waiting to land. */
+function guessedPay(data: AppData, key: string): PayOccurrence | undefined {
+  const [streamId, datedDate] = splitKey(key);
+  const stream = data.streams.find((s) => s.id === streamId);
+  if (!stream) return undefined;
+  return payFor(data, stream, addDays(datedDate, -14), addDays(datedDate, 14)).find((p) => p.datedDate === datedDate && p.status === 'expected');
+}
+
+export interface Reality {
+  /** The weeks as Due would have them once the worksheet is applied: every bill counted, placed or not, with the paycheck guesses saved. */
+  weeks: Week[];
+  /** Bills (or parts of bills) the worksheet does not have: they stay on Due and still come out. */
+  looseCount: number;
+  looseCents: number;
+  /** The first week that ends short for real. */
+  firstShort?: Week;
+}
+
+/**
+ * The worksheet only adds up what has been placed on it. This is the whole
+ * picture: what the account does once it is applied, with everything that is
+ * still on Due counted too.
+ */
+export function reality(data: AppData, draft: Draft, today: ISODate, count: number): Reality {
+  const applied = applyDraft(data, draft, today);
+  const weeks = estimateWeeks(applied, fillFromDue(applied, today), today, count);
+  const loose = placeable(data, draft, today).filter((b) => b.leftCents > 0);
+  return {
+    weeks, looseCount: loose.length, looseCents: loose.reduce((s, b) => s + b.leftCents, 0),
+    firstShort: weeks.find((w) => w.short),
+  };
 }
 
 export interface Change { key: string; line: string }
@@ -321,15 +360,24 @@ export function draftChanges(data: AppData, draft: Draft, today: ISODate): { cha
       : after.payDate < dueDate ? `pay ${fmtDay(after.payDate)}` : `put off to ${fmtDay(after.payDate)}`;
     changes.push({ key, line: `${before.name}, due ${fmtDay(dueDate)}: ${what}` });
   }
-  return { changes: changes.sort((a, b) => a.line.localeCompare(b.line)), stale };
+  changes.sort((a, b) => a.line.localeCompare(b.line));
+  for (const [key, cents] of Object.entries(draft.income)) {
+    const pay = guessedPay(data, key);
+    if (!pay) { stale.push(key); continue; }
+    if (pay.cents !== cents) changes.push({ key, line: `${pay.label}, ${fmtDay(pay.landDate)}: expect ${fmt(cents)} (was ${fmt(pay.cents)})` });
+  }
+  return { changes, stale };
 }
 
 /** The draft without placements that no longer mean anything. The same object when nothing was dropped. */
 export function pruneDraft(data: AppData, draft: Draft, today: ISODate): Draft {
   const live = new Set(placeable(data, draft, today).map((b) => b.key));
   const stale = Object.keys(draft.placed).filter((key) => !live.has(key));
-  if (stale.length === 0) return draft;
+  const gone = Object.keys(draft.income).filter((key) => !guessedPay(data, key));
+  if (stale.length === 0 && gone.length === 0) return draft;
   const placed = { ...draft.placed };
   for (const key of stale) delete placed[key];
-  return { ...draft, placed };
+  const income = { ...draft.income };
+  for (const key of gone) delete income[key];
+  return { ...draft, placed, income };
 }

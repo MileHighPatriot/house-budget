@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { paidElsewhere, stillOwed, upsert } from '../lib/actions';
 import {
   addDays, addMonths, daysInMonth, fmtDay, fmtFull, fmtMonth, fmtWeekday, makeDate, monthEnd, monthKey,
-  monthStart, weekday, weekStart,
+  monthStart, weekday,
 } from '../lib/dates';
+import { payWeekStart } from '../lib/estimate';
 import { horizonEnd } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
 import { flagsFor, nextOpenDue, occurrences, scheduleText, showDate, showDates, type Occurrence } from '../lib/schedule';
@@ -108,19 +109,20 @@ function Timeline({ list }: { list: Occurrence[] }) {
   const groups = new Map<string, Occurrence[]>();
   for (const o of list) {
     // a bill with a plan is listed under the day it will be paid
-    const key = o.status === 'unpaid' && showDate(o) < today ? 'overdue' : weekStart(showDate(o));
+    const key = o.status === 'unpaid' && showDate(o) < today ? 'overdue' : payWeekStart(showDate(o));
     groups.set(key, [...(groups.get(key) ?? []), o]);
   }
   const keys = [...groups.keys()].sort((a, b) => (a === 'overdue' ? -1 : b === 'overdue' ? 1 : a.localeCompare(b)));
   if (keys.length === 0) return <p className="sub" style={{ padding: 12 }}>Nothing matches this filter.</p>;
-  const thisWeek = weekStart(today);
+  // the same Friday-to-Thursday weeks as the Estimate tab
+  const thisWeek = payWeekStart(today);
   return (
     <div data-testid="timeline">
       {keys.map((key) => {
         const rows = [...groups.get(key)!].sort((a, b) => showDate(a).localeCompare(showDate(b)));
         const unpaid = rows.filter((o) => o.status === 'unpaid' && o.included).reduce((s, o) => s + o.amountCents, 0);
         const title =
-          key === 'overdue' ? 'Overdue' : key === thisWeek ? 'This week' : `Week of ${fmtDay(key)}`;
+          key === 'overdue' ? 'Overdue' : `${key === thisWeek ? 'This week' : `Week of ${fmtDay(key)}`} · ${fmtDay(key)} to ${fmtDay(addDays(key, 6))}`;
         return (
           <section key={key}>
             <div className="week row between">
@@ -219,7 +221,7 @@ export function Due() {
   // Bills in the forecast, plus one-time items even while they are left out.
   const shown = all.filter((o) => o.status !== 'open' && (o.included || o.obligation.schedule.type === 'once') && matches(o));
   const end = horizonEnd(data, today);
-  const timeline = shown.filter((o) => showDate(o) <= end && (showDate(o) >= weekStart(today) || o.status === 'unpaid'));
+  const timeline = shown.filter((o) => showDate(o) <= end && (showDate(o) >= payWeekStart(today) || o.status === 'unpaid'));
 
   return (
     <div className="grid two">

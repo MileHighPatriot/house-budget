@@ -4,6 +4,8 @@
 import { emptyDraft, type Draft } from './estimate';
 
 const DRAFT_KEY = 'house-budget.estimate.draft';
+/** The worksheet as it was the last time it was applied or cleared, so it can be brought back. */
+const LAST_KEY = 'house-budget.estimate.last';
 
 function read<T>(key: string, fallback: T, ok: (v: unknown) => boolean): T {
   try {
@@ -24,6 +26,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const isDraft = (v: unknown): boolean => isObject(v) && v.v === 2 && isObject(v.placed) && isObject(v.income);
 
 let draft: Draft = read<Draft>(DRAFT_KEY, emptyDraft(), isDraft);
+let last: Draft | null = read<Draft | null>(LAST_KEY, null, isDraft);
 const listeners = new Set<() => void>();
 
 export const estimateStore = {
@@ -38,5 +41,20 @@ export const estimateStore = {
     draft = next;
     write(DRAFT_KEY, draft);
     for (const fn of listeners) fn();
+  },
+  /** Empties the worksheet, keeping a copy of what was on it. */
+  clearKeepingCopy(): void {
+    if (Object.keys(draft.placed).length > 0 || Object.keys(draft.income).length > 0) {
+      last = draft;
+      write(LAST_KEY, last);
+    }
+    estimateStore.set(() => emptyDraft());
+    for (const fn of listeners) fn();
+  },
+  /** The kept copy, if there is one. */
+  last: (): Draft | null => last,
+  /** Puts the kept copy back on the worksheet. */
+  restoreLast(): void {
+    if (last) estimateStore.set(() => last!);
   },
 };

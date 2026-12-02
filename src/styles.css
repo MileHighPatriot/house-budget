@@ -304,3 +304,6 @@ table.data.wraps td.n { white-space: normal; }
 .est-chip .num { font-size: 13px; }
 .est-chip.short { border-color: var(--critical); color: var(--red-text); }
 .est-chip.short[aria-pressed='true'] { background: var(--critical); color: #fff; }
+.est-chip .est-real { font-size: 10px; font-weight: 600; color: var(--text-2); }
+.est-chip .est-real.neg { color: var(--red-text); }
+.est-chip[aria-pressed='true'] .est-real { color: inherit; }

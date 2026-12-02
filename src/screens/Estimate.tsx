@@ -1,8 +1,8 @@
 import { useState, useSyncExternalStore } from 'react';
 import { addDays, fmtDay, fmtWeekday } from '../lib/dates';
 import {
-  applyDraft, draftChanges, emptyDraft, estimateWeeks, fillFromDue, isEmptyDraft, maxWeeks, payWeekStart, place, placeable,
-  moveTo, pruneDraft, unplace, type Placeable, type Week, type WeekBill, type WeekPay,
+  applyDraft, draftChanges, estimateWeeks, fillFromDue, isEmptyDraft, maxWeeks, payWeekStart, place, placeable,
+  moveTo, pruneDraft, reality, unplace, type Placeable, type Week, type WeekBill, type WeekPay,
 } from '../lib/estimate';
 import { estimateStore } from '../lib/estimateStore';
 import { fmt, fmtWhole, parseMoney, toInput } from '../lib/money';
@@ -22,7 +22,7 @@ const whenText = (b: Placeable): string =>
 function guessSpec(pay: WeekPay): FormSpec {
   return {
     title: `${pay.label}, ${fmtDay(pay.date)}`,
-    note: `Planned ${fmt(pay.plannedCents)}. A guess typed here is used in this estimate only; it does not change the paycheck.`,
+    note: `Planned ${fmt(pay.plannedCents)}. A guess typed here is used on the worksheet now, and saved as this payday's expected amount when you apply.`,
     fields: [{ key: 'amount', label: 'My guess for this check', type: 'money' }],
     values: { amount: toInput(pay.cents) },
     submitLabel: 'Use this amount',
@@ -79,27 +79,40 @@ function Review() {
   const draft = useDraft();
   const { changes } = draftChanges(data, draft, today);
   const guesses = Object.keys(draft.income).length;
+  const real = reality(data, draft, today, maxWeeks(data, today));
   const apply = () => {
     ctx.update((d) => applyDraft(d, draft, today));
-    estimateStore.set(() => emptyDraft());
-    ctx.toast(`${changes.length === 1 ? '1 bill' : `${changes.length} bills`} updated on Due`);
+    estimateStore.clearKeepingCopy();
+    ctx.toast(`${changes.length === 1 ? '1 change' : `${changes.length} changes`} saved`);
     ctx.close();
   };
   return (
     <div data-testid="estimate-review">
       {changes.length === 0
-        ? <p className="note">Nothing here differs from Due yet. Put a bill in a different week, or split one, first.</p>
+        ? <p className="note">Nothing here differs from Due yet. Put a bill in a different week, split one, or change a paycheck first.</p>
         : (
           <>
-            <p className="note">These pay dates will be set on the Due screen, for both of you:</p>
+            <p className="note">These will be saved for both of you (pay dates on Due, paycheck amounts on In):</p>
             <ul className="list" style={{ marginBottom: 12 }}>
               {changes.map((c) => <li key={c.key} data-change={c.key}>{c.line}</li>)}
             </ul>
           </>
         )}
+      {real.looseCount > 0 && (
+        <p className="note" data-testid="review-loose">
+          <strong>{real.looseCount === 1 ? '1 bill is' : `${real.looseCount} bills are`} not on the worksheet ({fmt(real.looseCents)}).</strong>{' '}
+          They stay on Due where they are and still come out of the account.
+        </p>
+      )}
+      {real.firstShort
+        ? (
+          <p className="error" role="alert" data-testid="review-short">
+            Counting everything on Due, the week of {fmtDay(real.firstShort.start)} ends short by {fmt(real.firstShort.gapCents)}.
+          </p>
+        )
+        : <p className="note">Counting everything on Due, every week is covered.</p>}
       <p className="note">
-        Bills you did not place stay as they are on Due.
-        {guesses > 0 ? ' Paycheck guesses stay in this estimate only.' : ''} The worksheet is cleared when you apply.
+        {guesses > 0 ? 'Your paycheck guesses are saved as the expected amounts for those paydays. ' : ''}The worksheet is cleared when you apply; a copy is kept, and “Bring back the last worksheet” puts it back.
       </p>
       <button type="button" className="btn primary block" disabled={changes.length === 0} onClick={apply}>Confirm</button>
     </div>
@@ -177,6 +190,12 @@ export function Estimate() {
   const { changes } = draftChanges(data, draft, today);
   const firstShort = weeks.find((w) => w.short);
   const placedCount = Object.keys(draft.placed).length;
+  // the whole picture: what Due does once this is applied, with the bills not on the worksheet counted too
+  const real = reality(data, draft, today, weeks.length);
+  const realOf = (w: Week) => real.weeks.find((r) => r.start === w.start) ?? w;
+  const realWeek = realOf(week);
+  const hidden = !firstShort && !!real.firstShort; // fine on the worksheet, short for real
+  const kept = estimateStore.last();
   // what is still loose by the end of the week on screen
   const loose = bills.filter((b) => b.leftCents > 0 && b.when <= week.end);
   const looseCents = loose.reduce((s, b) => s + b.leftCents, 0);
@@ -184,11 +203,13 @@ export function Estimate() {
 
   return (
     <div className="stack" data-view="estimate">
-      <section className={`card ${firstShort ? 'alert' : 'ok'}`} data-testid="estimate-summary">
+      <section className={`card ${firstShort || hidden ? 'alert' : 'ok'}`} data-testid="estimate-summary" data-real-short={real.firstShort?.start ?? ''}>
         <h2>
           {firstShort
             ? `${title(firstShort)} is short by ${fmt(firstShort.gapCents)}`
-            : placedCount === 0 ? 'A blank worksheet: pick a week, then add bills to it' : 'Every week is covered so far'}
+            : placedCount === 0 ? 'A blank worksheet: pick a week, then add bills to it'
+            : hidden ? `Covered on the worksheet, but not once every bill is counted`
+            : 'Every week is covered'}
         </h2>
         <p className="sub">
           Each week starts with only the paychecks. Add the bills you plan to pay that week and watch what is left. Nothing on Due changes until you apply it.
@@ -202,7 +223,7 @@ export function Estimate() {
           </button>
           <button
             type="button" className="btn" disabled={isEmptyDraft(draft)}
-            onClick={() => { estimateStore.set(() => emptyDraft()); ctx.toast('Worksheet cleared'); }}
+            onClick={() => { estimateStore.clearKeepingCopy(); ctx.toast('Worksheet cleared. A copy is kept.'); }}
           >
             Start over
           </button>
@@ -212,7 +233,23 @@ export function Estimate() {
           >
             Fill from Due
           </button>
+          {kept && isEmptyDraft(draft) && (
+            <button
+              type="button" className="btn ghost" data-testid="restore-last"
+              onClick={() => { estimateStore.restoreLast(); ctx.toast('Last worksheet brought back'); }}
+            >
+              Bring back the last worksheet
+            </button>
+          )}
         </div>
+        {placedCount > 0 && real.looseCount > 0 && (
+          <p className={hidden ? 'error' : 'caption'} data-testid="loose-note" data-count={real.looseCount} data-cents={real.looseCents} style={{ marginTop: 10, marginBottom: 0 }}>
+            {real.looseCount === 1 ? '1 bill is' : `${real.looseCount} bills are`} not on the worksheet yet ({fmt(real.looseCents)}). They are still on Due and still come out of the account.
+            {real.firstShort
+              ? ` Counting them, the week of ${fmtDay(real.firstShort.start)} ends short by ${fmt(real.firstShort.gapCents)}.`
+              : ' Counting them, every week is still covered.'}
+          </p>
+        )}
       </section>
 
       <section className="card tight">
@@ -226,10 +263,13 @@ export function Estimate() {
           {weeks.map((w) => (
             <button
               key={w.start} type="button" className={`btn est-chip${w.short ? ' short' : ''}`} aria-pressed={w.start === week.start}
-              data-chip={w.start} data-left={w.leftCents} onClick={() => setPickedWeek(w.start)}
+              data-chip={w.start} data-left={w.leftCents} data-real={realOf(w).leftCents} onClick={() => setPickedWeek(w.start)}
             >
               <span>{fmtDay(w.start)}</span>
               <span className="num">{fmtWhole(w.leftCents)}</span>
+              {placedCount > 0 && realOf(w).leftCents !== w.leftCents && (
+                <span className={`est-real${realOf(w).short ? ' neg' : ''}`}>all bills {fmtWhole(realOf(w).leftCents)}</span>
+              )}
             </button>
           ))}
         </div>
@@ -316,6 +356,12 @@ export function Estimate() {
             <span className={`mid ${week.short ? 'neg' : 'pos'}`}>{fmt(week.leftCents)}</span>
           </div>
           {week.short && <p className="error" style={{ margin: '4px 0 0' }}>Short by {fmt(week.gapCents)}</p>}
+          {realWeek.leftCents !== week.leftCents && (
+            <div className="row between" data-testid="real-left" data-cents={realWeek.leftCents}>
+              <span className="sub">Counting every bill on Due, placed or not</span>
+              <span className={`num strong ${realWeek.short ? 'neg' : ''}`}>{fmt(realWeek.leftCents)}</span>
+            </div>
+          )}
         </div>
         <div className="btns" style={{ marginTop: 10 }}>
           <button type="button" className="btn grow" disabled={index === 0} onClick={() => setPickedWeek(weeks[index - 1].start)}>‹ Week before</button>
