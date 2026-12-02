@@ -14,6 +14,10 @@ import { money, str, type FormSpec } from '../ui/Form';
 const useDraft = () => useSyncExternalStore(estimateStore.subscribe, estimateStore.get);
 const weekRange = (w: { start: ISODate; end: ISODate }) => `${fmtDay(w.start)} to ${fmtDay(w.end)}`;
 
+/** The date the Due tab shows for a bill; when it was moved there, the original due date too. */
+const whenText = (b: Placeable): string =>
+  b.when === b.occ.dueDate ? `due ${fmtDay(b.when)}` : `${fmtDay(b.when)} on Due (was due ${fmtDay(b.occ.dueDate)})`;
+
 /** A paycheck guess: this estimate only. */
 function guessSpec(pay: WeekPay): FormSpec {
   return {
@@ -48,7 +52,7 @@ function amountSpec(line: WeekBill, week: Week): FormSpec {
     title: `${bill.occ.name} in ${weekRange(week)}`,
     note: bill.wholeOnly
       ? `${fmt(bill.owedCents)} is still owed on this bill. Part of it is already paid, so it goes in whole.`
-      : `The bill is ${fmt(bill.owedCents)}, due ${fmtDay(bill.occ.dueDate)}. Up to ${fmt(room)} can go in this week.`,
+      : `The bill is ${fmt(bill.owedCents)}, ${whenText(bill)}. Up to ${fmt(room)} can go in this week.`,
     fields: bill.wholeOnly ? [] : [{ key: 'amount', label: 'Amount in this week', type: 'money' }],
     values: { amount: toInput(line.cents) },
     submitLabel: bill.wholeOnly ? 'Keep it' : 'Save',
@@ -98,15 +102,16 @@ function Review() {
 }
 
 const billLabel = (b: Placeable): string =>
-  `${b.occ.name} · ${b.placedCents > 0 ? `${fmt(b.leftCents)} left of ${fmt(b.owedCents)}` : fmt(b.owedCents)} · due ${fmtDay(b.occ.dueDate)}`;
+  `${b.occ.name} · ${b.placedCents > 0 ? `${fmt(b.leftCents)} left of ${fmt(b.owedCents)}` : fmt(b.owedCents)} · ${fmtDay(b.when)}${b.when === b.occ.dueDate ? '' : ' (moved)'}`;
 
 /** Pick a bill and an amount, and put it in the week on screen. */
 function AddBill({ week, bills }: { week: Week; bills: Placeable[] }) {
   const loose = bills.filter((b) => b.leftCents > 0);
   const groups = [
-    { label: 'Due this week', list: loose.filter((b) => b.occ.dueDate >= week.start && b.occ.dueDate <= week.end) },
-    { label: 'Due earlier, not paid', list: loose.filter((b) => b.occ.dueDate < week.start) },
-    { label: 'Due in the next four weeks', list: loose.filter((b) => b.occ.dueDate > week.end && b.occ.dueDate <= addDays(week.end, 28)) },
+    // grouped by the day the Due tab has each bill on, not its original due date
+    { label: 'Due this week', list: loose.filter((b) => b.when >= week.start && b.when <= week.end) },
+    { label: 'Due earlier, not paid', list: loose.filter((b) => b.when < week.start) },
+    { label: 'Due in the next four weeks', list: loose.filter((b) => b.when > week.end && b.when <= addDays(week.end, 28)) },
   ].filter((g) => g.list.length > 0);
   const options = groups.flatMap((g) => g.list);
   const [picked, setPicked] = useState<string>('');
@@ -168,7 +173,7 @@ export function Estimate() {
   const firstShort = weeks.find((w) => w.short);
   const placedCount = Object.keys(draft.placed).length;
   // what is still loose by the end of the week on screen
-  const loose = bills.filter((b) => b.leftCents > 0 && b.occ.dueDate <= week.end);
+  const loose = bills.filter((b) => b.leftCents > 0 && b.when <= week.end);
   const looseCents = loose.reduce((s, b) => s + b.leftCents, 0);
   const title = (w: Week) => (w.start === payWeekStart(today) ? `This week (${weekRange(w)})` : weekRange(w));
 
@@ -259,12 +264,12 @@ export function Estimate() {
         <h3 className="est-group">Bills in this week</h3>
         <ul className="list" data-testid="placed">
           {week.bills.map((line) => (
-            <li key={line.bill.key} className="row" data-est-bill={line.bill.occ.name} data-due={line.bill.occ.dueDate} data-cents={line.cents}>
+            <li key={line.bill.key} className="row" data-est-bill={line.bill.occ.name} data-due={line.bill.occ.dueDate} data-when={line.bill.when} data-cents={line.cents}>
               <button type="button" className="est-body" onClick={() => ctx.openForm(amountSpec(line, week))}>
                 <span className="grow">
                   <span className="item-name">{line.bill.occ.name}</span>
                   <span className="sub">
-                    due {fmtDay(line.bill.occ.dueDate)}{line.part ? ` · part of ${fmt(line.bill.owedCents)}` : ''}
+                    {whenText(line.bill)}{line.part ? ` · part of ${fmt(line.bill.owedCents)}` : ''}
                   </span>
                   <span className="badges">
                     {line.bill.occ.lateDate && line.bill.occ.lateFeeCents && line.date > line.bill.occ.lateDate && (
@@ -314,11 +319,11 @@ export function Estimate() {
           </summary>
           <ul className="list">
             {loose.map((b) => (
-              <li key={b.key} className="row between" data-loose={b.occ.name} data-due={b.occ.dueDate}>
+              <li key={b.key} className="row between" data-loose={b.occ.name} data-due={b.occ.dueDate} data-when={b.when}>
                 <div className="grow">
                   <div className="item-name">{b.occ.name}</div>
                   <div className="sub">
-                    due {fmtDay(b.occ.dueDate)}{b.placedCents > 0 ? ` · ${fmt(b.leftCents)} left of ${fmt(b.owedCents)}` : ''}
+                    {whenText(b)}{b.placedCents > 0 ? ` · ${fmt(b.leftCents)} left of ${fmt(b.owedCents)}` : ''}
                     {b.occ.amountStatus === 'estimate' ? ' · estimate' : ''}
                   </div>
                 </div>

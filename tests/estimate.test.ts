@@ -187,3 +187,29 @@ describe('fill from Due', () => {
     expect(fillFromDue(seed(), TODAY, { a: 5 }).income).toEqual({ a: 5 });
   });
 });
+
+describe('the Due tab\'s dates', () => {
+  test('a bill that was moved is listed under the day it was moved to, and keeps that day in its week', () => {
+    const start = seed();
+    const ob = bill(start, NAME);
+    const data = setPayDate(start, ob.id, DUE, 'put-off', '2026-12-16');
+    const b = phone(data);
+    expect([b.when, b.occ.dueDate]).toEqual(['2026-12-16', DUE]);
+    // placed in the week Due already has it in: the same day, so nothing to apply
+    const kept = place(emptyDraft(), b, W3, b.owedCents);
+    expect(estimateWeeks(data, kept, TODAY, 4)[2].bills[0].date).toBe('2026-12-16');
+    expect(applyDraft(data, kept, TODAY)).toBe(data);
+    // placed back in the week it was first due: its due date again
+    const back = place(emptyDraft(), b, W2, b.owedCents);
+    expect(occOf(applyDraft(data, back, TODAY)).payDate).toBe(DUE);
+    expect(draftChanges(data, back, TODAY).changes.map((c) => c.line)).toEqual([`${ob.name}, due Dec 8: back to its due date`]);
+  });
+
+  test('the list is in the Due tab\'s order', () => {
+    const start = seed();
+    const data = setPayDate(start, bill(start, NAME).id, DUE, 'put-off', '2027-01-20');
+    const list = placeable(data, emptyDraft(), TODAY);
+    expect(list.map((b) => b.when)).toEqual([...list.map((b) => b.when)].sort());
+    expect(list.findIndex((b) => b.key === phone(data).key)).toBeGreaterThan(list.findIndex((b) => b.when > DUE));
+  });
+});

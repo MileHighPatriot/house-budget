@@ -51,10 +51,20 @@ export function dayInWeek(dueDate: ISODate, weekStart: ISODate, today: ISODate):
   return day > end ? end : day;
 }
 
+/**
+ * The day a bill is paid when it is put in a week. It keeps the day the Due
+ * tab has it on when that is in the week (so a bill already moved stays where
+ * it was moved to), then its original due date, then the Friday.
+ */
+export const payDayIn = (occ: Occurrence, weekStart: ISODate, today: ISODate): ISODate =>
+  occ.payDate >= weekStart && occ.payDate <= addDays(weekStart, 6) ? occ.payDate : dayInWeek(occ.dueDate, weekStart, today);
+
 /** One due date that can be placed: unpaid, in the forecast, with an amount. */
 export interface Placeable {
   key: string;
   occ: Occurrence;
+  /** The day the Due tab lists it under: where it has been moved to, or its due date. */
+  when: ISODate;
   /** What is still owed on it. */
   owedCents: number;
   /** How much of that the draft has put in a week. */
@@ -74,11 +84,12 @@ export function placeable(data: AppData, draft: Draft, today: ISODate): Placeabl
     const key = moveKey(occ.obligationId, occ.dueDate);
     const placedCents = Math.min(occ.remainingCents, sum(draft.placed[key] ?? []));
     out.push({
-      key, occ, owedCents: occ.remainingCents, placedCents, leftCents: occ.remainingCents - placedCents,
+      key, occ, when: occ.payDate, owedCents: occ.remainingCents, placedCents, leftCents: occ.remainingCents - placedCents,
       wholeOnly: occ.remainingCents !== occ.amountCents,
     });
   }
-  return out;
+  // in the Due tab's order: by the day each is listed under there
+  return out.sort((a, b) => a.when.localeCompare(b.when) || a.occ.dueDate.localeCompare(b.occ.dueDate) || a.occ.name.localeCompare(b.occ.name));
 }
 
 const setPlaced = (draft: Draft, key: string, list: Placement[]): Draft => {
@@ -184,7 +195,7 @@ export function estimateWeeks(data: AppData, draft: Draft, today: ISODate, count
       room -= cents;
       const i = indexOf(p.week);
       if (cents <= 0 || i >= count) continue;
-      weeks[i].bills.push({ bill, date: dayInWeek(bill.occ.dueDate, weeks[i].start, today), cents, part: cents < bill.owedCents });
+      weeks[i].bills.push({ bill, date: payDayIn(bill.occ, weeks[i].start, today), cents, part: cents < bill.owedCents });
     }
   }
 
@@ -253,7 +264,7 @@ export function applyDraft(data: AppData, draft: Draft, today: ISODate): AppData
     // every payment by day; what is not placed stays on the day it is paid now
     const byDay = new Map<ISODate, number>();
     for (const [week, cents] of want) {
-      const day = dayInWeek(occ.dueDate, week, today);
+      const day = payDayIn(occ, week, today);
       byDay.set(day, (byDay.get(day) ?? 0) + cents);
     }
     if (room > 0) byDay.set(occ.payDate, (byDay.get(occ.payDate) ?? 0) + room);
