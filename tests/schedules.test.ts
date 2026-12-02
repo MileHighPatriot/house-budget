@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { setOccurrenceStatus, upsert } from '../src/lib/actions';
-import { emptyDraft, estimateWeeks } from '../src/lib/estimate';
+import { estimateWeeks, fillFromDue } from '../src/lib/estimate';
 import { forecast } from '../src/lib/forecast';
 import { fromRow, toRow } from '../src/lib/remote/rows';
 import { dueDates, monthlyCents, occurrences, scheduleText } from '../src/lib/schedule';
@@ -68,8 +68,8 @@ describe('spending that repeats', () => {
     expect(due).toEqual([['2026-12-04', 'unpaid'], ['2026-12-11', 'unpaid'], ['2026-12-18', 'unpaid'], ['2026-12-25', 'unpaid']]);
     const on = (d: AppData, day: string) => forecast(d, TODAY).find((x) => x.date === day)!.balanceCents;
     expect(on(data, '2026-12-31')).toBe(on(start, '2026-12-31') - 4 * 20000);
-    const weeks = estimateWeeks(data, emptyDraft(), TODAY, 3);
-    expect(weeks[1].bills.filter((b) => b.occ.name === 'Food').map((b) => b.cents)).toEqual([20000]);
+    const weeks = estimateWeeks(data, fillFromDue(data, TODAY), TODAY, 3);
+    expect(weeks[1].bills.filter((b) => b.bill.occ.name === 'Food').map((b) => b.cents)).toEqual([20000]);
   });
 
   test('one that went by unticked before the balance was read is not owed; a bill would be', () => {

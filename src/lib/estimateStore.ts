@@ -4,13 +4,6 @@
 import { emptyDraft, type Draft } from './estimate';
 
 const DRAFT_KEY = 'house-budget.estimate.draft';
-const MUST_KEY = 'house-budget.estimate.must';
-
-export interface EstimateState {
-  draft: Draft;
-  /** Have-to (true) or want-to (false), by bill id. A bill not listed uses the default. */
-  must: Record<string, boolean>;
-}
 
 function read<T>(key: string, fallback: T, ok: (v: unknown) => boolean): T {
   try {
@@ -27,31 +20,23 @@ function write(key: string, value: unknown): void {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isDraft = (v: unknown): boolean => isObject(v) && v.v === 1 && isObject(v.moves) && isObject(v.income);
+/** Only the current kind of draft is read: an older one (bills moved, not placed) starts again blank. */
+const isDraft = (v: unknown): boolean => isObject(v) && v.v === 2 && isObject(v.placed) && isObject(v.income);
 
-let state: EstimateState = {
-  draft: read<Draft>(DRAFT_KEY, emptyDraft(), isDraft),
-  must: read<Record<string, boolean>>(MUST_KEY, {}, isObject),
-};
+let draft: Draft = read<Draft>(DRAFT_KEY, emptyDraft(), isDraft);
 const listeners = new Set<() => void>();
-const emit = () => { for (const fn of listeners) fn(); };
 
 export const estimateStore = {
-  get: (): EstimateState => state,
+  get: (): Draft => draft,
   subscribe(fn: () => void): () => void {
     listeners.add(fn);
     return () => { listeners.delete(fn); };
   },
-  setDraft(change: (draft: Draft) => Draft): void {
-    const draft = change(state.draft);
-    if (draft === state.draft) return;
-    state = { ...state, draft };
+  set(change: (draft: Draft) => Draft): void {
+    const next = change(draft);
+    if (next === draft) return;
+    draft = next;
     write(DRAFT_KEY, draft);
-    emit();
-  },
-  setMust(obligationId: string, must: boolean): void {
-    state = { ...state, must: { ...state.must, [obligationId]: must } };
-    write(MUST_KEY, state.must);
-    emit();
+    for (const fn of listeners) fn();
   },
 };
