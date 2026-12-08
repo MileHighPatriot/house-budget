@@ -14,6 +14,7 @@ import { useApp } from '../ui/ctx';
 import { billSpec, occurrenceSpec } from '../ui/forms';
 import { LateCard } from '../ui/LateCard';
 import { NeedsMatching } from '../ui/MatchSheets';
+import { PaydayView } from '../ui/PaydayView';
 import { openPlan } from '../ui/PlanSheet';
 
 type Filter = 'all' | 'unpaid' | 'overdue' | 'confirm';
@@ -205,7 +206,7 @@ function Month({ list }: { list: Occurrence[] }) {
 export function Due() {
   const ctx = useApp();
   const { data, today } = ctx;
-  const [mode, setMode] = useState<'timeline' | 'month'>('timeline');
+  const [mode, setMode] = useState<'timeline' | 'month' | 'payday'>('timeline');
   const [filter, setFilter] = useState<Filter>('all');
 
   const all = occurrences(data, addDays(today, -800), addDays(horizonEnd(data, today), 300));
@@ -267,16 +268,17 @@ export function Due() {
         <div className="seg">
           <button type="button" aria-pressed={mode === 'timeline'} onClick={() => setMode('timeline')}>Timeline</button>
           <button type="button" aria-pressed={mode === 'month'} onClick={() => setMode('month')}>Month</button>
+          <button type="button" aria-pressed={mode === 'payday'} onClick={() => setMode('payday')}>By paycheck</button>
         </div>
         <div className="chips" role="group" aria-label="Filter">
-          {FILTERS.map((f) => (
+          {mode !== 'payday' && FILTERS.map((f) => (
             <button key={f.key} type="button" className="btn" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
               {f.label}
             </button>
           ))}
           <button type="button" className="btn ghost" onClick={() => ctx.openQuick('bill')}>Add bill</button>
         </div>
-        {mode === 'timeline' ? <Timeline list={timeline} /> : <Month list={shown} />}
+        {mode === 'timeline' ? <Timeline list={timeline} /> : mode === 'month' ? <Month list={shown} /> : <PaydayView />}
       </div>
     </div>
   );
