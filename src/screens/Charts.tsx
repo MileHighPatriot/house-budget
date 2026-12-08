@@ -10,6 +10,8 @@ import { CategoryDonut } from '../ui/CategoryDonut';
 import { useApp } from '../ui/ctx';
 import { averageIncome, averageSpending, monthSpending, spendTotal } from '../lib/spending';
 import { groupSlices } from './GoingOut';
+import { lastMonth, monthBeforeStart, monthReview } from '../lib/monthReview';
+import { fmtFull } from '../lib/dates';
 
 function DayDetail({ day, estimate }: { day: ForecastDay; estimate: boolean }) {
   return (
@@ -174,6 +176,55 @@ function InOutCard() {
   );
 }
 
+/** Last month: what each category was meant to cost against what it did. */
+function LastMonthCard() {
+  const { data, today } = useApp();
+  const r = monthReview(data, lastMonth(today), today);
+  const scale = Math.max(1, ...r.rows.map((x) => Math.max(x.plannedCents ?? 0, x.actualCents)));
+  const diff = r.actualPlannedCents - r.plannedCents;
+  return (
+    <section className="card wide" data-testid="last-month" data-month={r.month} data-planned={r.plannedCents} data-actual={r.actualCents}>
+      <h2>{fmtMonth(r.month)}: planned vs actual</h2>
+      {r.startedOn && (
+        <p className="note">
+          {monthBeforeStart(r)
+            ? `The budget starts ${fmtFull(r.startedOn)}, after this month, so there is nothing to compare yet.`
+            : `The budget starts ${fmtFull(r.startedOn)}, so this month is only partly covered. Read it lightly.`}
+        </p>
+      )}
+      <ul className="list">
+        {r.rows.map((x) => (
+          <li key={x.id} data-review={x.name} data-planned={x.plannedCents ?? ''} data-actual={x.actualCents} data-over={x.over ? 'yes' : ''}>
+            <div className="row between">
+              <span className="item-name grow">{x.name}</span>
+              <span className={`amount${x.over ? ' neg' : ''}`}>{fmt(x.actualCents)}</span>
+            </div>
+            <div className="bar" aria-hidden="true">
+              <i style={{ width: `${Math.round((x.actualCents / scale) * 100)}%`, ...(x.over ? { background: 'var(--critical)' } : {}) }} />
+            </div>
+            <div className="sub">
+              {x.plannedCents === null
+                ? 'No planned amount'
+                : `Planned ${fmt(x.plannedCents)} · ${x.diffCents === 0 ? 'on plan' : x.over ? `${fmt(x.diffCents!)} over` : `${fmt(-x.diffCents!)} under`}`}
+            </div>
+          </li>
+        ))}
+        {r.rows.length === 0 && <li className="sub">Nothing was spent or planned.</li>}
+      </ul>
+      <table className="data">
+        <tbody>
+          <tr><th>Planned</th><td className="n">{fmt(r.plannedCents)}</td></tr>
+          <tr><th>Actual in planned categories</th><td className={`n${diff > 0 ? ' neg' : ''}`}>{fmt(r.actualPlannedCents)}</td></tr>
+          <tr><th>{diff > 0 ? 'Over plan' : 'Under plan'}</th><td className={`n ${diff > 0 ? 'neg' : 'pos'}`}>{fmt(Math.abs(diff))}</td></tr>
+          <tr><th>No category yet</th><td className="n">{fmt(r.uncategorizedCents)}</td></tr>
+          <tr><th>All spending</th><td className="n">{fmt(r.actualCents)}</td></tr>
+        </tbody>
+      </table>
+      <p className="caption">Planned is each category's monthly amount. Actual is bills by the day they were paid, plus what was entered or imported. Red is over plan.</p>
+    </section>
+  );
+}
+
 export function Charts() {
   const { data, today } = useApp();
   const month = monthKey(today);
@@ -186,6 +237,7 @@ export function Charts() {
         <CategoryDonut slices={groupSlices(monthSpending(data, month, today))} testId="donut-live" />
         <p className="caption">Bills by the day they are paid, plus what has been entered or imported. The Out screen has next month and an average month.</p>
       </section>
+      <LastMonthCard />
       <section className="card wide">
         <h2>Goal progress</h2>
         <GoalBars />
