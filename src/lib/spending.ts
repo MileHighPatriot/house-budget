@@ -113,12 +113,16 @@ export function monthSpending(data: AppData, month: string, today: ISODate): Spe
   return groups.list();
 }
 
-/** An average month, by category: every active bill in the forecast at what it costs a month. */
-export function averageSpending(data: AppData): SpendGroup[] {
+/**
+ * An average month, by category: every active bill in the forecast at what it
+ * costs a month, at the amount in effect today. An amount change dated later
+ * does not count until its day comes.
+ */
+export function averageSpending(data: AppData, today: ISODate): SpendGroup[] {
   const groups = new Groups(data);
   for (const ob of data.obligations) {
     if (ob.status !== 'active' || !ob.includeInForecast) continue;
-    const cents = monthlyCents(ob);
+    const cents = monthlyCents(ob, today);
     if (cents > 0) groups.add(ob.categoryId, { label: ob.name, cents, kind: 'plan' });
   }
   if (data.settings.includeEveryday && data.settings.everydayDailyCents > 0) {
@@ -134,13 +138,15 @@ export const spendTotal = (groups: SpendGroup[]): number => groups.reduce((s, g)
  * What an average month brings in, per person: the pay expected over the next
  * 52 weeks from the streams that are in the forecast, divided by twelve. It
  * uses each payday's own amount where one is set (a bigger first check of the
- * month, a short stretch), and leaves out one-off extra checks.
+ * month, a short stretch). Every expected check counts, on the stream's usual
+ * cadence or not: some pay lands on fixed days of the month, stored one check
+ * at a time. Landed and skipped pay is left out.
  */
 export function averageIncomeByOwner(data: AppData, today: ISODate): { owner: string; cents: number }[] {
   const totals = new Map<string, number>();
   for (const s of data.streams) if (s.includeInForecast && !s.archived) totals.set(s.owner, totals.get(s.owner) ?? 0);
   for (const pay of allPay(data, addDays(today, 1), addDays(today, 364), true)) {
-    if (pay.status !== 'expected' || pay.extra) continue;
+    if (pay.status !== 'expected') continue;
     totals.set(pay.owner, (totals.get(pay.owner) ?? 0) + pay.cents);
   }
   return [...totals].map(([owner, cents]) => ({ owner, cents: Math.round(cents / 12) }));

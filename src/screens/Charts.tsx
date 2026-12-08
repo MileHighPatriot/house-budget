@@ -121,7 +121,7 @@ function InOutCard() {
   const first = diffDays(monthEnd(current), today) < 7 ? addMonths(current, 1) : current;
   const months = [0, 1, 2].map((n) => monthSummary(data, addMonths(first, n), today));
   const rows = [
-    { key: 'average', label: 'Average month', inCents: averageIncome(data, today), outCents: spendTotal(averageSpending(data)), projected: false },
+    { key: 'average', label: 'Average month', inCents: averageIncome(data, today), outCents: spendTotal(averageSpending(data, today)), projected: false },
     ...months.map((m) => ({ key: m.month, label: fmtMonthShort(m.month), inCents: m.inCents, outCents: m.outCents, projected: m.projected })),
   ];
   const build = (c: Colors): ChartConfiguration => ({

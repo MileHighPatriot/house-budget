@@ -91,17 +91,17 @@ describe('going out by category, from the bills', () => {
 
   test('an average month is every bill in the forecast at its monthly cost', () => {
     const data = noEveryday(seed());
-    const expected = data.obligations.filter((o) => o.status === 'active' && o.includeInForecast).reduce((s, o) => s + monthlyCents(o), 0);
-    expect(spendTotal(averageSpending(data))).toBe(expected);
+    const expected = data.obligations.filter((o) => o.status === 'active' && o.includeInForecast).reduce((s, o) => s + monthlyCents(o, TODAY), 0);
+    expect(spendTotal(averageSpending(data, TODAY))).toBe(expected);
     const weekly = upsert(data, 'obligations', { ...bill(data, NAME), schedule: { type: 'weekly', date: '2026-12-04' }, amountCents: 9900 });
-    expect(spendTotal(averageSpending(weekly))).toBe(expected - bill(data, NAME).amountCents + 42900);
+    expect(spendTotal(averageSpending(weekly, TODAY))).toBe(expected - monthlyCents(bill(data, NAME), TODAY) + 42900);
     // income: the pay expected over the next 52 weeks, a twelfth of it
-    const year = allPay(data, '2026-11-30', '2027-11-28', true).filter((p) => p.status === 'expected' && !p.extra);
+    const year = allPay(data, '2026-11-30', '2027-11-28', true).filter((p) => p.status === 'expected');
     expect(averageIncome(data, TODAY)).toBe(averageIncomeByOwner(data, TODAY).reduce((t, o) => t + o.cents, 0));
     expect(Math.abs(averageIncome(data, TODAY) - Math.round(year.reduce((t, p) => t + p.cents, 0) / 12))).toBeLessThanOrEqual(2);
   });
 
-  test('the average income follows the paychecks: set amounts count, a paused stream and a one-off bonus do not', () => {
+  test('the average income follows the paychecks: set amounts and one-off checks count, a paused stream does not', () => {
     const data = noEveryday(seed());
     const weekly = data.streams.find((x) => x.cadence === 'weekly')!;
     const base = averageIncome(data, TODAY);
@@ -109,7 +109,55 @@ describe('going out by category, from the bills', () => {
     expect(averageIncome(bigger, TODAY)).toBe(base + 12000);
     expect(averageIncome(setPaused(data, weekly.id, true), TODAY)).toBeLessThan(base);
     const bonus = addExtraPay(data, data.streams.find((x) => x.cadence === 'biweekly')!.id, '2026-12-11', 100000, 'Bonus') as AppData;
-    expect(averageIncome(bonus, TODAY)).toBe(base);
+    // every expected check counts, a one-off included: a twelfth of it a month
+    expect(averageIncome(bonus, TODAY) - base).toBeGreaterThanOrEqual(8333);
+    expect(averageIncome(bonus, TODAY) - base).toBeLessThanOrEqual(8334);
     expect(averageIncomeByOwner(data, TODAY).map((o) => o.owner).sort()).toEqual([...new Set(data.streams.filter((x) => x.includeInForecast).map((x) => x.owner))].sort());
+  });
+
+  test('expected checks stored off the stream cadence count in the average; landed and skipped ones do not', () => {
+    const data = noEveryday(seed());
+    const two = data.streams.find((x) => x.cadence === 'biweekly')!;
+    const base = averageIncome(data, TODAY);
+    const stored = (datedDate: string, more: Partial<AppData['payOverrides'][number]>) =>
+      ({ id: `off-${datedDate}`, streamId: two.id, datedDate, status: 'expected' as const, ...more });
+    // pay on the 1st and 16th, kept as one stored check each
+    const fixedDays: AppData = {
+      ...data,
+      payOverrides: [
+        ...data.payOverrides,
+        stored('2027-03-01', { actualCents: 12000 }),
+        stored('2027-03-16', { actualCents: 24000 }),
+      ],
+    };
+    const added = allPay(fixedDays, '2027-02-20', '2027-03-25', true).filter((p) => p.extra);
+    expect(added.map((p) => p.cents).sort((a, b) => a - b)).toEqual([12000, 24000]);
+    const withFixed = averageIncome(fixedDays, TODAY);
+    expect(Math.abs(withFixed - base - 3000)).toBeLessThanOrEqual(1);
+    const withOthers: AppData = {
+      ...fixedDays,
+      payOverrides: [
+        ...fixedDays.payOverrides,
+        stored('2027-04-01', { status: 'landed', actualCents: 60000, actualLandDate: '2027-04-01' }),
+        stored('2027-04-16', { status: 'skipped' }),
+      ],
+    };
+    expect(averageIncome(withOthers, TODAY)).toBe(withFixed);
+  });
+
+  test('an amount change dated later does not count in the average month until its day', () => {
+    const start = noEveryday(seed());
+    const old = bill(start, NAME);
+    const data = upsert(start, 'obligations', {
+      ...old, schedule: { type: 'weekly', date: '2026-12-04' }, amountCents: 6000, amountChanges: [{ from: '2026-12-18', amountCents: 0, amountStatus: 'confirmed' }],
+    });
+    // every other bill, at its own amount on that day
+    const rest = (day: string) => spendTotal(averageSpending(start, day)) - monthlyCents(old, day);
+    expect(spendTotal(averageSpending(data, '2026-12-17'))).toBe(rest('2026-12-17') + 26000);
+    expect(spendTotal(averageSpending(data, '2026-12-18'))).toBe(rest('2026-12-18'));
+    expect(spendTotal(averageSpending(data, '2027-02-01'))).toBe(rest('2027-02-01'));
+    // with no date, the bill's own amount, as before
+    expect(monthlyCents(bill(data, NAME))).toBe(26000);
+    expect(monthlyCents(bill(data, NAME), '2026-12-18')).toBe(0);
   });
 });

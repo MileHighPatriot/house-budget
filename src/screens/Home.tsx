@@ -64,7 +64,7 @@ export function Home() {
     .slice(0, 5);
   // the typical month is worked out from the budget itself, not from the starting snapshot
   const income = averageIncomeByOwner(data, today);
-  const outgo = averageSpending(data);
+  const outgo = averageSpending(data, today);
   const typicalIn = income.reduce((s, o) => s + o.cents, 0);
   const typicalOut = spendTotal(outgo);
   return (

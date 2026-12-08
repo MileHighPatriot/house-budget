@@ -430,8 +430,13 @@ export const countsInForecast = (occ: Occurrence): boolean => occ.included && oc
 const PER_MONTH: Record<Schedule['type'], number> = {
   once: 0, monthly: 1, 'twice-monthly': 2, 'two-months': 0.5, daily: 365 / 12, weekly: 52 / 12, 'two-weeks': 26 / 12,
 };
-/** What an average month of a bill costs (one-time counts zero). */
-export const monthlyCents = (ob: Obligation): number => Math.round(ob.amountCents * PER_MONTH[ob.schedule.type]);
+/**
+ * What an average month of a bill costs (one-time counts zero). With a date,
+ * it uses the amount in effect on that day: a dated amount change counts from
+ * its own date, not before.
+ */
+export const monthlyCents = (ob: Obligation, on?: ISODate): number =>
+  Math.round((on ? amountOn(ob, on).amountCents : ob.amountCents) * PER_MONTH[ob.schedule.type]);
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ordinal = (n: number) => {

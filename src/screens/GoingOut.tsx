@@ -181,7 +181,7 @@ export function GoingOut() {
   const tops = topCategories(data).filter((c) => (!c.kind && !c.archived) || hasEntries(c));
   const total = typicalTotal(data);
   const sorted = [...tops].sort((a, b) => (sort === 'amount' ? b.plannedCents - a.plannedCents : a.name.localeCompare(b.name)));
-  const groups = mode === 'average' ? averageSpending(data) : monthSpending(data, mode === 'next' ? addMonths(month, 1) : month, today);
+  const groups = mode === 'average' ? averageSpending(data, today) : monthSpending(data, mode === 'next' ? addMonths(month, 1) : month, today);
   const openCat = tops.find((c) => c.id === openId);
   const openEntries = openCat
     ? data.transactions.filter((t) => t.categoryId && family(data, openCat).includes(t.categoryId)).sort((a, b) => b.date.localeCompare(a.date))
