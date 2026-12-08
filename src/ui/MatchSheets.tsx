@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { fmtDay, fmtWeekday } from '../lib/dates';
 import {
-  candidateRows, confirmMatch, isAmbiguous, matchOf, needsMatching, rowsFor, setNoMatch, suggest, unmatch,
+  candidateRows, confirmMatch, confirmStrong, isAmbiguous, matchOf, needsMatching, rowsFor, setNoMatch, strongMatches, suggest, unmatch,
   type Suggestion,
 } from '../lib/match';
 import { fmt } from '../lib/money';
 import { occurrences, payFor } from '../lib/schedule';
 import type { AppData, MatchTarget, Transaction } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
+import { confirmSpec } from './forms';
 
 const rowAmount = (t: Transaction): string => (t.amountCents > 0 ? `+${fmt(t.amountCents)}` : fmt(-t.amountCents));
 const rowName = (t: Transaction): string => t.description ?? t.note ?? 'Imported row';
@@ -33,7 +34,7 @@ function SuggestionRow({ row, s }: { row: Transaction; s: Suggestion }) {
       <div className="item-name">{s.label}</div>
       <div className="sub">
         {s.detail}
-        {s.wordHit ? ' · name matches' : ''} · {s.dateDiff === 0 ? 'same day' : `${s.dateDiff} ${s.dateDiff === 1 ? 'day' : 'days'} apart`}
+        {s.wordHit ? ' · name matches' : ''}{s.strong ? ' · strong match' : ''} · {s.dateDiff === 0 ? 'same day' : `${s.dateDiff} ${s.dateDiff === 1 ? 'day' : 'days'} apart`}
       </div>
       <div className="btns" style={{ marginTop: 6 }}>
         {s.manualCents === undefined ? (
@@ -170,21 +171,50 @@ export function NeedsMatching({ limit = 4 }: { limit?: number }) {
   const [all, setAll] = useState(false);
   const pending = needsMatching(ctx.data);
   if (pending.length === 0) return null;
-  const shown = all ? pending : pending.slice(0, limit);
+  const strong = new Map(strongMatches(ctx.data, pending).map((m) => [m.row.id, m.suggestion]));
+  // strong matches first, so the one-tap ones are not hidden behind "See all"
+  const ordered = [...pending.filter((p) => strong.has(p.row.id)), ...pending.filter((p) => !strong.has(p.row.id))];
+  const shown = all ? ordered : ordered.slice(0, limit);
+  const confirmAll = () =>
+    ctx.openForm(confirmSpec(
+      `Confirm ${strong.size} strong ${strong.size === 1 ? 'match' : 'matches'}?`,
+      'Each of these bills is marked paid by its imported row. You can unmatch any of them later.',
+      'Confirm and mark paid',
+      () => { ctx.update(confirmStrong); ctx.toast(`${strong.size} matched and marked paid`); },
+    ));
   return (
-    <section className="card" data-testid="needs-matching" data-count={pending.length}>
+    <section className="card" data-testid="needs-matching" data-count={pending.length} data-strong={strong.size}>
       <h2>Needs matching ({pending.length})</h2>
       <p className="note">These imported rows look like a bill or paycheck already in the app. Until you confirm, both are counted.</p>
+      {strong.size > 0 && (
+        <>
+          <button type="button" className="btn primary block" data-testid="confirm-strong" onClick={confirmAll}>
+            Confirm all strong matches ({strong.size})
+          </button>
+          <p className="caption">Strong match: the name matches, the amount is within the bill's tolerance, and the date is within 3 days. Nothing is matched without a tap.</p>
+        </>
+      )}
       <ul className="list">
         {shown.map(({ row, suggestions }) => (
-          <li key={row.id} className="row between" data-pending-row={row.id}>
+          <li key={row.id} className="row between" data-pending-row={row.id} data-strong={strong.has(row.id) ? 'yes' : ''} style={{ flexWrap: 'wrap' }}>
             <div className="grow">
               <div className="item-name">{rowName(row)}</div>
-              <div className="sub">{fmtDay(row.date)} · looks like {suggestions[0].label}{suggestions.length > 1 ? ` (+${suggestions.length - 1} more)` : ''}</div>
-              <div className="badges"><span className="badge badge-late">may double count</span></div>
+              <div className="sub">{fmtDay(row.date)} · looks like {(strong.get(row.id) ?? suggestions[0]).label}{suggestions.length > 1 ? ` (+${suggestions.length - 1} more)` : ''}</div>
+              <div className="badges">
+                {strong.has(row.id) && <span className="badge badge-paid">strong match</span>}
+                <span className="badge badge-late">may double count</span>
+              </div>
             </div>
             <span className="amount">{rowAmount(row)}</span>
             <button type="button" className="btn" aria-label={`Match ${rowName(row)}`} onClick={() => openRowMatch(ctx, row.id)}>Match</button>
+            {strong.has(row.id) && (
+              <button
+                type="button" className="btn primary block" style={{ flexBasis: '100%' }} aria-label={`Confirm and mark paid: ${rowName(row)}`}
+                onClick={() => { const s = strong.get(row.id)!; ctx.update((d) => confirmMatch(d, row.id, s.target)); ctx.toast('Matched and marked paid'); }}
+              >
+                Confirm and mark paid
+              </button>
+            )}
           </li>
         ))}
       </ul>

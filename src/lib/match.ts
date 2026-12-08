@@ -13,6 +13,8 @@ export const DAYS_BEFORE = 7;
 export const DAYS_AFTER = 10;
 /** A paycheck is matched within this many days of its expected land date. */
 export const PAY_DAYS = 3;
+/** A strong match is within this many days of the due date or a planned pay date. */
+export const STRONG_DAYS = 3;
 const MAX_SHOWN = 4;
 
 export type SuggestionKind = 'exact' | 'late-fee' | 'partial' | 'pay';
@@ -30,6 +32,12 @@ export interface Suggestion {
   amountDiff: number;
   /** Days between the row and the due date or expected land date. */
   dateDiff: number;
+  /**
+   * Bills only: the name matches, the amount is within the bill's tolerance and
+   * the row is within three days of the due date or a planned pay date. Still
+   * only a suggestion: it is matched by a tap, never on its own.
+   */
+  strong?: boolean;
   /** Payday only: it already has a hand-entered actual of this much, so confirming must ask which to use. */
   manualCents?: number;
 }
@@ -76,7 +84,8 @@ function billSuggestions(data: AppData, row: Transaction): Suggestion[] {
     if (occ.amountUnknown || occ.amountCents === 0) {
       if (wordHit) out.push({ ...base, kind: 'partial', detail: 'amount not entered yet', amountDiff: amount });
     } else if (Math.abs(amount - owed) <= tolerance) {
-      out.push({ ...base, kind: 'exact', detail: owedText, amountDiff: Math.abs(amount - owed) });
+      const near = days.some((day) => Math.abs(diffDays(row.date, day)) <= STRONG_DAYS);
+      out.push({ ...base, kind: 'exact', detail: owedText, amountDiff: Math.abs(amount - owed), ...(wordHit && near ? { strong: true } : {}) });
     } else if (occ.lateFeeCents && Math.abs(amount - (owed + occ.lateFeeCents)) <= tolerance) {
       out.push({
         ...base, kind: 'late-fee', detail: `${owedText}, may include the ${fmt(occ.lateFeeCents)} late fee`,
@@ -183,6 +192,27 @@ export function needsMatching(data: AppData): Pending[] {
     .filter((p) => p.suggestions.length > 0)
     .sort((a, b) => a.row.date.localeCompare(b.row.date));
 }
+
+export interface StrongMatch { row: Transaction; suggestion: Suggestion }
+
+/**
+ * The rows that can be confirmed with one tap: exactly one strong suggestion
+ * for the row, and no other row with a strong claim on the same due date.
+ */
+export function strongMatches(data: AppData, pending: Pending[] = needsMatching(data)): StrongMatch[] {
+  const key = (t: MatchTarget) => (t.type === 'bill' ? `${t.obligationId}|${t.dueDate}` : `${t.streamId}|${t.datedDate}`);
+  const single = pending.flatMap(({ row, suggestions }) => {
+    const strong = suggestions.filter((s) => s.strong);
+    return strong.length === 1 ? [{ row, suggestion: strong[0] }] : [];
+  });
+  const claims = new Map<string, number>();
+  for (const p of pending) for (const s of p.suggestions) if (s.strong) claims.set(key(s.target), (claims.get(key(s.target)) ?? 0) + 1);
+  return single.filter((m) => claims.get(key(m.suggestion.target)) === 1);
+}
+
+/** Confirms every strong match. Each bill then counts as paid by its row. */
+export const confirmStrong = (data: AppData): AppData =>
+  strongMatches(data).reduce((d, m) => confirmMatch(d, m.row.id, m.suggestion.target), data);
 
 /** Unmatched imported rows that could belong to one bill due date or payday ("Find match"). */
 export function candidateRows(data: AppData, target: MatchTarget): { row: Transaction; suggestion: Suggestion }[] {
