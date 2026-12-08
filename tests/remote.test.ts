@@ -61,6 +61,7 @@ describe('rows', () => {
       ...data,
       matches: [{ id: randomId(), rowId: data.transactions[0].id, target: { type: 'bill', obligationId: rent.id, dueDate: '2026-12-01' }, keepManual: true },
         { id: randomId(), rowId: randomId(), target: { type: 'pay', streamId: data.streams[0].id, datedDate: '2026-12-04' } }],
+      tips: [{ id: randomId(), workDate: '2026-12-05', cents: 2350, note: 'Busy night' }, { id: randomId(), workDate: '2026-12-06', cents: 0, note: '' }],
       categoryRules: [{ id: randomId(), contains: 'SHOP', categoryId: data.categories[0].id, order: 0 }],
       importMappings: [{ id: randomId(), name: 'Layout', bankNickname: 'Bank', columns: { date: 'Date', description: 'Memo', debit: 'Out', credit: 'In', flipSign: true }, headers: ['Date', 'Memo', 'Out', 'In'], dateFormat: 'M/D/YYYY', lastUsed: '2026-12-02', uses: 3 }],
     };
@@ -85,7 +86,8 @@ describe('rows', () => {
   });
 
   test('every column the app writes exists in the database schema, and no identifier column does', () => {
-    const sql = readFileSync('supabase/sql/0001_house_budget.sql', 'utf8');
+    // the first script, plus the later ones that add a whole table
+    const sql = ['0001_house_budget.sql', '0005_tips_log.sql'].map((f) => readFileSync(`supabase/sql/${f}`, 'utf8')).join('\n');
     for (const table of SYNC_TABLES) {
       const spec = TABLES[table];
       const body = new RegExp(`create table house_budget\\.${spec.name} \\(([\\s\\S]*?)\\n\\);`).exec(sql)?.[1];

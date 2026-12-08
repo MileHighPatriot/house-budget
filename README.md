@@ -179,6 +179,8 @@ What it does:
 
 The database columns for this are in `supabase/sql/0003_bill_plans.sql`.
 
+The tips log (tips per shift, added up by pay week, never counted as income) needs its own table: `supabase/sql/0005_tips_log.sql`. Run it once in the SQL editor before using a build that has the log.
+
 ## Importing a bank CSV
 
 Settings > Import bank CSV, in four steps: pick the file, map the columns, preview, save. Nothing is saved before the last step.

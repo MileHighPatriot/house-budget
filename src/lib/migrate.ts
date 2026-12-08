@@ -220,6 +220,8 @@ const steps: Record<number, (data: Loose, ctx: MigrateContext) => Loose> = {
     };
   },
 };
+// 8 -> 9: the tips log arrives, empty.
+steps[8] = (data) => ({ ...data, tips: data.tips ?? [] });
 
 export function migrate(input: unknown, ctx: MigrateContext): AppData {
   let data = input as Loose;

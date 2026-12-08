@@ -1,4 +1,5 @@
 import type { ChartConfiguration } from 'chart.js';
+import { TipsCard } from '../ui/TipsCard';
 import { addDays, diffDays, fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { upsert } from '../lib/actions';
 import { fmt, fmtSigned, fmtWhole, parseMoney, toInput } from '../lib/money';
@@ -376,6 +377,7 @@ export function ComingIn() {
           </section>
         )}
         {active.map((s) => <StreamCard key={s.id} stream={s} />)}
+        <TipsCard />
         <section className="card tight">
           <button type="button" className="btn block" onClick={() => ctx.openForm(streamSpec(ctx))}>Add income stream</button>
           {archived.length > 0 && (

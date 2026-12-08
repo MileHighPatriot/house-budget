@@ -178,6 +178,7 @@ export function describe(data: AppData, key: Collection, rec: Rec | null, id: st
       const row = data.transactions.find((t) => t.id === (r.rowId ?? id.replace(/^m\./, '')));
       return row ? `Match: ${row.description ?? row.note ?? 'imported row'}, ${fmtDay(row.date)}` : 'Match for an imported row';
     }
+    case 'tips': return `Tips: ${r.workDate ?? ''} ${typeof r.cents === 'number' ? fmt(r.cents) : ''}`.trim();
     default: return `Import layout: ${r.bankNickname ?? id}`;
   }
 }

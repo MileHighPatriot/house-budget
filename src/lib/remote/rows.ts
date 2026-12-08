@@ -139,6 +139,10 @@ export const TABLES: Record<SyncTable, TableSpec> = {
         : { type: 'bill', obligationId: row.target_id, dueDate: row.target_date },
     }),
   },
+  tips: {
+    name: 'tips_log',
+    fields: [['workDate', 'work_date', 'date'], ['cents', 'cents', 'int'], ['note', 'note', 'text', '']],
+  },
   snapshot: {
     name: 'snapshots',
     fields: [

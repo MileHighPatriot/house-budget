@@ -43,6 +43,7 @@ const TABLES = {
   category_rules: [(h) => ({ ...base(h), contains: 'TEST', category_id: randomUUID() }), { contains: 'changed' }],
   import_mappings: [(h) => ({ ...base(h), name: 'Test layout', bank_nickname: 'Test account', columns: { date: 'Date', description: 'Description', amount: 'Amount' } }), { name: 'changed' }],
   matches: [(h) => ({ ...base(h), row_id: randomUUID(), target_type: 'bill', target_id: randomUUID(), target_date: '2026-01-01' }), { keep_manual: true }],
+  tips_log: [(h) => ({ ...base(h), work_date: '2026-01-02', cents: 1500 }), { note: 'changed' }],
   snapshots: [(h) => ({ ...base(h) }), { label: 'changed' }],
   settings: [(h) => ({ ...base(h), horizon_days: 90, everyday_status: 'estimate' }), { horizon_days: 30 }],
   devices: [(h) => ({ ...base(h), name: 'Test device' }), { name: 'changed' }],

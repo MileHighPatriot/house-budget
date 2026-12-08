@@ -603,6 +603,7 @@ export function buildSeed(makeId: () => string, deviceId = 'device'): AppData {
     categories,
     categoryRules: [],
     importMappings: [],
+    tips: [],
     matches: [],
     snapshot: {
       label: SEED_LABEL,

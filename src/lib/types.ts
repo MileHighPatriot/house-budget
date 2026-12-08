@@ -307,10 +307,21 @@ export interface Settings extends Stamped {
   reminder: { on: boolean; days: number; changes: number };
 }
 
+/**
+ * Tips from one shift. A log only: it is never income in the forecast, the
+ * month totals or the average month.
+ */
+export interface TipEntry extends Stamped {
+  id: string;
+  workDate: ISODate;
+  cents: number;
+  note: string;
+}
+
 /** The lists of records that sync between devices. */
 export const COLLECTIONS = [
   'accounts', 'streams', 'payOverrides', 'obligations', 'occurrenceOverrides', 'goals',
-  'transactions', 'categories', 'categoryRules', 'importMappings', 'matches',
+  'transactions', 'categories', 'categoryRules', 'importMappings', 'matches', 'tips',
 ] as const;
 export type Collection = (typeof COLLECTIONS)[number];
 
@@ -392,6 +403,7 @@ export interface AppData {
   categoryRules: CategoryRule[];
   importMappings: ImportMapping[];
   matches: Match[];
+  tips: TipEntry[];
   snapshot: Snapshot;
   settings: Settings;
   tombstones: Tombstone[];
@@ -400,7 +412,7 @@ export interface AppData {
   remote: RemoteState;
 }
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** Seed records carry this stamp on every device, so untouched seeds never conflict. */
 export const SEED_STAMP = '2026-11-29T05:47:00.000Z';
