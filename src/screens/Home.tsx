@@ -11,6 +11,7 @@ import { BillRow, Estimate, GoalBars } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { safeToSpend } from '../lib/safeToSpend';
 import { splitDismissed, warnings } from '../lib/warnings';
+import { LateLine } from '../ui/LateCard';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { LastSynced } from '../ui/SyncCards';
 import { balanceSpec, confirmSpec, nextPaydays } from '../ui/forms';
@@ -188,6 +189,7 @@ export function Home() {
         </section>
 
         <ShortfallCard />
+        <LateLine />
         <WarningsCard />
 
         <section className="card tight" data-testid="next-pay">

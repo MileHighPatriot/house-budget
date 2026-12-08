@@ -12,6 +12,7 @@ import type { Obligation } from '../lib/types';
 import { BillRow, Confirm, Estimate } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { billSpec, occurrenceSpec } from '../ui/forms';
+import { LateCard } from '../ui/LateCard';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { openPlan } from '../ui/PlanSheet';
 
@@ -227,6 +228,7 @@ export function Due() {
     <div className="grid two">
       <div className="stack">
         <NeedsMatching />
+        <LateCard />
         <OpenItems open={open} pending={pending} />
         {(leftOut.length > 0 || cancelled.length > 0) && (
           <section className="card tight">
