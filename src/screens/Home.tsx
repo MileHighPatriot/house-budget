@@ -6,6 +6,7 @@ import { BalanceChart } from '../ui/BalanceChart';
 import { averageIncomeByOwner, averageSpending, averageWindow, spendTotal } from '../lib/spending';
 import { BillRow, Estimate, GoalBars } from '../ui/bits';
 import { useApp } from '../ui/ctx';
+import { safeToSpend } from '../lib/safeToSpend';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { LastSynced } from '../ui/SyncCards';
 import { balanceSpec, nextPaydays } from '../ui/forms';
@@ -51,6 +52,45 @@ export function ShortfallCard() {
   );
 }
 
+/** The biggest number on Home: what can go out today without going short before the next paycheck. */
+export function SafeCard() {
+  const { data, today } = useApp();
+  const safe = safeToSpend(data, today);
+  const account = data.accounts[0];
+  const later = safe.horizonLow.date > safe.windowTo && safe.horizonLow.cents < safe.limitCents;
+  return (
+    <section
+      className={`card tight${safe.short ? ' alert' : ''}`} data-testid="safe-card"
+      data-cents={safe.cents} data-limit={safe.limitDate} data-to={safe.windowTo} data-short={safe.short ? safe.short.date : ''}
+    >
+      <div className="label">Safe to spend today</div>
+      <div className={`big num safe-num${safe.short ? ' neg' : ''}`} data-testid="safe">{fmt(safe.cents)}</div>
+      {safe.short ? (
+        <p className="sub" style={{ color: 'var(--text)' }}>
+          Short by {fmt(safe.short.gapCents)} on {fmtWeekday(safe.short.date)}
+          {safe.short.causes.length > 0 ? `: ${safe.short.causes.join(', ')}` : ''}.
+        </p>
+      ) : (
+        <p className="sub">
+          Lowest on {fmtWeekday(safe.limitDate)}
+          {safe.cushionCents > 0 ? `, keeping ${fmt(safe.cushionCents)} back` : ''}.
+        </p>
+      )}
+      <p className="sub">
+        {safe.payday
+          ? `Looks at today until ${fmtWeekday(safe.payday.date)} (${safe.payday.label}).`
+          : `No paycheck is expected, so it looks to ${fmtFull(safe.windowTo)}.`}
+        {safe.asOfAfterToday ? ` The balance is dated after today, so it starts ${fmtDay(safe.windowFrom)}.` : ''}
+      </p>
+      <p className="caption" data-testid="safe-low">
+        Lowest in the whole forecast: {fmt(safe.horizonLow.cents)} on {fmtDay(safe.horizonLow.date)}.
+        {later ? ' That dip comes after the paycheck and is not covered by this number.' : ''}{' '}
+        From the {account.nickname} balance as of {fmtAsOf(account.balanceAsOf)}.
+      </p>
+    </section>
+  );
+}
+
 export function Home() {
   const ctx = useApp();
   const { data, today } = ctx;
@@ -71,6 +111,7 @@ export function Home() {
   return (
     <div className="grid two">
       <div className="stack">
+        <SafeCard />
         <section className="card tight" data-testid="balance-card">
           <div className="row between">
             <div className="grow">

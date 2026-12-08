@@ -123,6 +123,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .caption { font-size: 12px; color: var(--text-2); margin-top: 8px; }
 .big { font-size: 34px; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; }
 .mid { font-size: 20px; font-weight: 700; }
+.safe-num { font-size: 42px; margin: 2px 0 4px; }
 .neg { color: var(--red-text); }
 .pos { color: var(--good-text); }
 .row { display: flex; align-items: center; gap: 10px; min-width: 0; }
