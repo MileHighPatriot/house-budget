@@ -6,6 +6,8 @@ import { moveGoalTo } from '../lib/order';
 import { useApp } from '../ui/ctx';
 import { SortableList } from '../ui/Sortable';
 import { goalSpec, savedSpec } from '../ui/forms';
+import { DebtsCard, PayoffCard } from '../ui/PayoffCard';
+import { payoffGoals } from '../lib/payoff';
 
 
 export function Goals() {
@@ -13,6 +15,7 @@ export function Goals() {
   const { data, today } = ctx;
   const goals = sortedGoals(data);
   const archived = data.goals.filter((g) => g.archived);
+  const tracked = new Set(payoffGoals(data).map((g) => g.id));
   return (
     <div className="grid two">
       <section className="card tight wide">
@@ -98,9 +101,11 @@ export function Goals() {
               <button type="button" className="btn primary" onClick={() => ctx.openForm(savedSpec(ctx, g))}>Add money saved</button>
               <button type="button" className="btn" onClick={() => ctx.openForm(goalSpec(ctx, g))}>Edit</button>
             </div>
+            {tracked.has(g.id) && <PayoffCard goal={g} />}
           </section>
         );
       })}
+      <DebtsCard />
     </div>
   );
 }
