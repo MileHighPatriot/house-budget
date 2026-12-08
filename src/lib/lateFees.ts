@@ -6,7 +6,7 @@ import { horizonEnd } from './forecast';
 import { countsInForecast, occurrences } from './schedule';
 import type { AppData, ISODate } from './types';
 
-export type LateLevel = 'red' | 'amber' | 'ok';
+export type LateLevel = 'red' | 'amber' | 'accepted' | 'ok';
 
 export interface LateRow {
   obligationId: string;
@@ -26,8 +26,12 @@ export interface LateRow {
   payDate: ISODate;
   /** The day the last payment is planned: the bill is not fully paid before this. */
   paidInFullDate: ISODate;
-  /** red: planned after the late date, or the late date has passed. amber: seven days or fewer left. */
+  /**
+   * red: planned after the late date, or the late date has passed. amber: seven days or fewer left.
+   * accepted: the fee for this one due date is accepted and already in the amount, so it never warns.
+   */
   level: LateLevel;
+  feeAccepted: boolean;
   plannedLate: boolean;
 }
 
@@ -40,6 +44,7 @@ export interface LateView {
 
 /** Days before the late date at which a row turns amber. */
 export const LATE_SOON_DAYS = 7;
+export const FEE_ACCEPTED_TEXT = 'Fee accepted, included in amount';
 
 export function lateView(data: AppData, today: ISODate): LateView {
   const end = horizonEnd(data, today);
@@ -66,10 +71,11 @@ export function lateView(data: AppData, today: ISODate): LateView {
       payDate: occ.payDate,
       paidInFullDate,
       plannedLate,
-      level: plannedLate || daysLeft < 0 ? 'red' : daysLeft <= LATE_SOON_DAYS ? 'amber' : 'ok',
+      feeAccepted: occ.feeAccepted,
+      level: occ.feeAccepted ? 'accepted' : plannedLate || daysLeft < 0 ? 'red' : daysLeft <= LATE_SOON_DAYS ? 'amber' : 'ok',
     });
   }
-  const rank: Record<LateLevel, number> = { red: 0, amber: 1, ok: 2 };
+  const rank: Record<LateLevel, number> = { red: 0, amber: 1, accepted: 2, ok: 3 };
   rows.sort((a, b) => rank[a.level] - rank[b.level] || a.lateDate.localeCompare(b.lateDate) || a.name.localeCompare(b.name));
   return {
     rows,

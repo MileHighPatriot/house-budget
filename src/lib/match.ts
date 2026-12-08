@@ -86,7 +86,7 @@ function billSuggestions(data: AppData, row: Transaction): Suggestion[] {
     } else if (Math.abs(amount - owed) <= tolerance) {
       const near = days.some((day) => Math.abs(diffDays(row.date, day)) <= STRONG_DAYS);
       out.push({ ...base, kind: 'exact', detail: owedText, amountDiff: Math.abs(amount - owed), ...(wordHit && near ? { strong: true } : {}) });
-    } else if (occ.lateFeeCents && Math.abs(amount - (owed + occ.lateFeeCents)) <= tolerance) {
+    } else if (occ.lateFeeCents && !occ.feeAccepted && Math.abs(amount - (owed + occ.lateFeeCents)) <= tolerance) {
       out.push({
         ...base, kind: 'late-fee', detail: `${owedText}, may include the ${fmt(occ.lateFeeCents)} late fee`,
         amountDiff: Math.abs(amount - (owed + occ.lateFeeCents)),

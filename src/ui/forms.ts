@@ -11,6 +11,7 @@ import { fmt, toInput } from '../lib/money';
 import { addExtraPay, archiveStream, expectFirstOfMonth, expectNext, expectPay, removeStream, streamHasHistory, unarchiveStream } from '../lib/streams';
 import {
   allPay, amountOn, nextOpenDue, occurrences, payFor, type Occurrence, type PayOccurrence,
+  isLateWithFee,
 } from '../lib/schedule';
 import type {
   AmountStatus, AppData, FundedBy, Goal, IncomeStream, Obligation, OccurrenceStatus, Schedule, Transaction,
@@ -372,8 +373,13 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
       { key: 'amount', label: 'Amount for this due date', type: 'money', optional: true },
       { key: 'amountStatus', label: 'Amount is', type: 'select', options: STATUS_OPTIONS },
       { key: 'paidDate', label: 'Paid on', type: 'date', showIf: (v) => v.status === 'paid' },
+      // only where a late fee is in play for this one due date
+      ...(occ.feeAccepted || isLateWithFee(occ, ctx.today)
+        ? [{ key: 'feeAccepted', label: 'Late fee accepted (already in the amount)', type: 'toggle' as const }]
+        : []),
     ],
     values: {
+      feeAccepted: occ.feeAccepted,
       status: occ.status,
       amount: occ.amountUnknown ? '' : toInput(occ.status === 'paid' ? (occ.paidCents ?? occ.amountCents) : occ.amountCents),
       amountStatus: occ.amountStatus,
@@ -388,7 +394,8 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
       const same = !occ.storedOnly && !blank && cents === base.amountCents && amountStatus === base.amountStatus && !base.amountUnknown;
       if (status === 'paid' && !isDate(str(v.paidDate))) return 'Paid on: pick a date.';
       ctx.update((d) => {
-        const clear: ('paidCents' | 'paidDate' | 'amountCents' | 'amountStatus' | 'amountUnknown')[] = [];
+        const clear: ('paidCents' | 'paidDate' | 'amountCents' | 'amountStatus' | 'amountUnknown' | 'feeAccepted')[] = [];
+        if (v.feeAccepted !== true) clear.push('feeAccepted');
         if (status !== 'paid') clear.push('paidCents', 'paidDate');
         const asBill = same || (blank && base.amountUnknown && !occ.storedOnly);
         if (asBill) clear.push('amountCents', 'amountStatus', 'amountUnknown');
@@ -402,6 +409,7 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
           d, occ.obligationId, occ.dueDate,
           {
             status, ...patch,
+            ...(v.feeAccepted === true ? { feeAccepted: true } : {}),
             ...(status === 'paid' ? { paidCents: cents, paidDate: str(v.paidDate) } : {}),
             // settling an open item settles its question
             ...(occ.status === 'open' && status !== 'open' ? { confirmNote: '' } : {}),

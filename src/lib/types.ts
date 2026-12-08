@@ -168,6 +168,11 @@ export interface OccurrenceOverride extends Stamped {
   /** plan: the payments, in date order. They add up to the amount for this due date. */
   planParts?: PlanPart[];
   planNote?: string;
+  /**
+   * The late fee for this one due date is accepted and already in the amount:
+   * no late warning for it. Stored only when true; missing means false.
+   */
+  feeAccepted?: boolean;
 }
 
 export interface Goal extends Stamped {

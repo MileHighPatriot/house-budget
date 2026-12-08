@@ -265,6 +265,8 @@ export interface Occurrence extends Amount {
   payments: Payment[];
   /** The day the next payment is expected to leave the account. The due date when there is no plan. */
   payDate: ISODate;
+  /** The late fee for this due date is accepted and already in the amount: no late warning for it. */
+  feeAccepted: boolean;
   /** Not made by the schedule: it exists only because it is stored (a copy, or a due date from before the bill's start). */
   storedOnly: boolean;
   /** A copy of the bill on a day that is not one of its regular due dates. */
@@ -376,6 +378,7 @@ function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverrid
     storedStatus,
     lateDate,
     lateFeeCents: lateDate ? ob.lateFeeCents : undefined,
+    feeAccepted: o?.feeAccepted === true,
     included: ob.includeInForecast,
     overrideId: o?.id,
     obligation: ob,
@@ -462,8 +465,22 @@ export interface Flags {
   lateFeeComing?: { date: ISODate; feeCents: number };
   /** Unpaid and today is after the late date. */
   lateFeeLikely?: { feeCents: number };
+  /** The fee for this due date is accepted: the two late flags above stay off. */
+  feeAccepted?: boolean;
   estimate: boolean;
   confirm: boolean;
+}
+
+/**
+ * A due date that is, or would be, paid after its late day on a bill with a
+ * late fee. Only then can the fee be marked as accepted.
+ */
+export function isLateWithFee(occ: Occurrence, todayDate: ISODate): boolean {
+  if (!occ.lateDate || !occ.lateFeeCents) return false;
+  if (occ.status === 'paid') return (occ.paidDate ?? occ.dueDate) > occ.lateDate;
+  if (occ.status !== 'unpaid' && occ.status !== 'open') return false;
+  const last = occ.payments[occ.payments.length - 1]?.date ?? occ.payDate;
+  return last > occ.lateDate || todayDate > occ.lateDate;
 }
 
 /** Badges for one due date. "Late fee coming" shows from two weeks before the due date. */
@@ -476,7 +493,8 @@ export function flagsFor(occ: Occurrence, todayDate: ISODate): Flags {
     estimate: occ.amountStatus === 'estimate',
     confirm: occ.amountStatus === 'confirm' || !!occ.confirmNote || occ.status === 'open' || occ.amountUnknown,
   };
-  if (unpaid && occ.lateDate && occ.lateFeeCents) {
+  if (unpaid && occ.lateDate && occ.lateFeeCents && occ.feeAccepted) flags.feeAccepted = true;
+  else if (unpaid && occ.lateDate && occ.lateFeeCents) {
     if (todayDate > occ.lateDate) flags.lateFeeLikely = { feeCents: occ.lateFeeCents };
     else if (overdue || diffDays(occ.dueDate, todayDate) <= 14) {
       flags.lateFeeComing = { date: occ.lateDate, feeCents: occ.lateFeeCents };

@@ -45,7 +45,7 @@ export function OccurrenceBadges({ occ }: { occ: Occurrence }) {
   const { today } = useApp();
   const f = flagsFor(occ, today);
   const planned = occ.status === 'unpaid' ? planLine(occ) : '';
-  const any = occ.extra || !!planned || f.overdue || f.lateFeeComing || f.lateFeeLikely || f.confirm || f.estimate || occ.status !== 'unpaid' || occ.matchedRowIds.length > 0;
+  const any = occ.extra || !!planned || f.overdue || f.feeAccepted || f.lateFeeComing || f.lateFeeLikely || f.confirm || f.estimate || occ.status !== 'unpaid' || occ.matchedRowIds.length > 0;
   if (!any) return null;
   return (
     <div className="badges">
@@ -57,6 +57,7 @@ export function OccurrenceBadges({ occ }: { occ: Occurrence }) {
       {occ.matchedRowIds.length > 0 && <span className="badge badge-paid">matched to {occ.matchedRowIds.length === 1 ? 'an imported row' : `${occ.matchedRowIds.length} imported rows`}</span>}
       {planned && <span className="badge badge-late" data-plan={occ.plan?.kind}>{planned}</span>}
       {f.overdue && <span className="badge badge-overdue">overdue</span>}
+      {f.feeAccepted && <span className="badge badge-estimate" data-fee-accepted>fee accepted, in the amount</span>}
       {f.lateFeeLikely && (
         <span className="badge badge-overdue">late fee likely +{fmt(f.lateFeeLikely.feeCents)}</span>
       )}

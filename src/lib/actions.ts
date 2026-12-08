@@ -35,7 +35,8 @@ export function seedIds(): () => string {
 const isDefault = (o: OccurrenceOverride): boolean =>
   o.status === 'unpaid' && o.amountCents === undefined && o.confirmNote === undefined &&
   o.amountStatus === undefined && o.amountUnknown === undefined &&
-  o.planKind === undefined && o.payDate === undefined && o.planParts === undefined && o.planNote === undefined;
+  o.planKind === undefined && o.payDate === undefined && o.planParts === undefined && o.planNote === undefined &&
+  o.feeAccepted !== true;
 
 export function patchOccurrence(
   data: AppData, obligationId: string, dueDate: ISODate,
@@ -51,6 +52,10 @@ export function patchOccurrence(
   const rest = data.occurrenceOverrides.filter((o) => o !== existing);
   return { ...data, occurrenceOverrides: isDefault(next) ? rest : [...rest, next] };
 }
+
+/** Accepts (or stops accepting) the late fee for one due date. Nothing else about it changes. */
+export const setFeeAccepted = (data: AppData, obligationId: string, dueDate: ISODate, accepted: boolean): AppData =>
+  accepted ? patchOccurrence(data, obligationId, dueDate, { feeAccepted: true }) : patchOccurrence(data, obligationId, dueDate, {}, ['feeAccepted']);
 
 /** paid needs the amount and date; every other status clears them. */
 export function setOccurrenceStatus(

@@ -1,5 +1,5 @@
 import { fmtDay } from '../lib/dates';
-import { lateView, type LateRow } from '../lib/lateFees';
+import { FEE_ACCEPTED_TEXT, lateView, type LateRow } from '../lib/lateFees';
 import { fmt } from '../lib/money';
 import { useApp } from './ctx';
 
@@ -30,8 +30,9 @@ export function LateCard() {
                   {r.paidInFullDate !== r.payDate ? `, last payment ${fmtDay(r.paidInFullDate)}` : ''}
                 </div>
                 <div className="badges">
-                  {r.plannedLate && <span className="badge badge-overdue">planned after the late date</span>}
-                  {!r.plannedLate && r.daysLeft < 0 && <span className="badge badge-overdue">late date passed</span>}
+                  {r.feeAccepted && <span className="badge badge-estimate" data-fee-accepted>{FEE_ACCEPTED_TEXT}</span>}
+                  {!r.feeAccepted && r.plannedLate && <span className="badge badge-overdue">planned after the late date</span>}
+                  {!r.feeAccepted && !r.plannedLate && r.daysLeft < 0 && <span className="badge badge-overdue">late date passed</span>}
                   {r.level === 'amber' && <span className="badge badge-late">late date is close</span>}
                 </div>
               </div>
@@ -49,7 +50,7 @@ export function LateCard() {
           <p className="sub">{view.none.map((n) => n.name).join(', ')}.</p>
         </details>
       )}
-      <p className="caption">Red means the bill is planned for after its late date, or the late date has passed. Amber means seven days or fewer are left. Set a late day and fee on a bill from its edit form.</p>
+      <p className="caption">Red means the bill is planned for after its late date, or the late date has passed. Amber means seven days or fewer are left. Grey means the fee for that one month is accepted and already in the amount. Set a late day and fee on a bill from its edit form.</p>
     </section>
   );
 }

@@ -87,6 +87,9 @@ export const TABLES: Record<SyncTable, TableSpec> = {
       ['amountUnknown', 'amount_unknown', 'bool'], ['confirmNote', 'confirm_note', 'text'],
       ['planKind', 'plan_kind', 'text'], ['payDate', 'pay_date', 'date'], ['planParts', 'plan_parts', 'json'], ['planNote', 'plan_note', 'text'],
     ],
+    // the column is never empty: false unless the fee was accepted, and the app keeps the field only when true
+    toExtra: (rec) => ({ fee_accepted: rec.feeAccepted === true }),
+    fromExtra: (row) => (row.fee_accepted === true ? { feeAccepted: true } : {}),
   },
   goals: {
     name: 'goals',
