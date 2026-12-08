@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { setOccurrenceStatus } from '../lib/actions';
 import { fmtDay, fmtWeekday } from '../lib/dates';
-import { goalPlan, sortedGoals } from '../lib/goals';
+import { GOAL_RULE, goalPlan, goalStatus, sortedGoals, type GoalState } from '../lib/goals';
 import { fmt } from '../lib/money';
 import { flagsFor, type Occurrence } from '../lib/schedule';
 import type { AmountStatus } from '../lib/types';
@@ -117,19 +117,27 @@ export function BillRow({ occ, showNote = false }: { occ: Occurrence; showNote?:
   );
 }
 
+const STATE_TEXT: Record<GoalState, string> = { done: 'done', behind: 'behind', 'on-track': 'on track' };
+export const GoalBadge = ({ state }: { state: GoalState }) => (
+  <span className={`badge ${state === 'behind' ? 'badge-overdue' : 'badge-paid'}`} data-goal-state={state}>{STATE_TEXT[state]}</span>
+);
+export const GoalRule = () => <p className="caption" data-testid="goal-rule">{GOAL_RULE}</p>;
+
 /** Goal progress bars, always in the fixed goal order. */
 export function GoalBars() {
   const { data, today } = useApp();
   return (
+    <>
     <ul className="list" data-testid="goal-bars">
       {sortedGoals(data).map((g) => {
         const plan = goalPlan(g, data, today);
         const percent = Math.round(plan.progress * 100);
+        const status = goalStatus(g, data, today);
         return (
           <li key={g.id} data-goal={g.tag} data-percent={percent}>
             <div className="row between">
               <span className="item-name">
-                {g.tag}. {g.name} <StatusBadge status={g.amountStatus} />
+                {g.tag}. {g.name} <GoalBadge state={status.state} /> <StatusBadge status={g.amountStatus} />
               </span>
               <span className="amount">{percent}%</span>
             </div>
@@ -139,9 +147,12 @@ export function GoalBars() {
             <div className="sub">
               {fmt(g.savedCents)} of {fmt(g.targetCents)} by {fmtDay(g.targetDate)}
             </div>
+            <div className="sub" data-testid="goal-reason">{status.reason}</div>
           </li>
         );
       })}
     </ul>
+    <GoalRule />
+    </>
   );
 }

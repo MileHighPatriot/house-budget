@@ -1,4 +1,5 @@
-import { addDays } from './dates';
+import { addDays, diffDays } from './dates';
+import { fmt } from './money';
 import { payFor } from './schedule';
 import type { AppData, Goal, ISODate } from './types';
 
@@ -35,6 +36,50 @@ export function goalPlan(goal: Goal, data: AppData, todayDate: ISODate): GoalPla
     progress,
     done,
   };
+}
+
+export type GoalState = 'done' | 'behind' | 'on-track';
+
+export interface GoalStatus {
+  state: GoalState;
+  /** One line saying why. */
+  reason: string;
+  /** What a steady pace from the budget start to the target date would have saved by today. */
+  paceCents: number;
+}
+
+/** The day the budget starts: the earliest paycheck start date. */
+export const budgetStart = (data: AppData): ISODate | null =>
+  data.streams.map((s) => s.startDate).sort()[0] ?? null;
+
+export const GOAL_RULE =
+  'Done: nothing is left to save. Behind: the date has passed, or nothing is saved and no paycheck is left, ' +
+  'or less is saved than a steady pace from the budget start to the date. Otherwise on track.';
+
+/** Done, behind or on track, with the reason. */
+export function goalStatus(goal: Goal, data: AppData, todayDate: ISODate): GoalStatus {
+  const plan = goalPlan(goal, data, todayDate);
+  const start = budgetStart(data) ?? todayDate;
+  const span = diffDays(goal.targetDate, start);
+  const share = span <= 0 ? 1 : Math.min(1, Math.max(0, diffDays(todayDate, start) / span));
+  const paceCents = Math.round(goal.targetCents * share);
+  const n = plan.landDates.length;
+  const needs = plan.perPaycheckCents !== null ? `Needs ${fmt(plan.perPaycheckCents)} a paycheck, ${n} ${n === 1 ? 'check' : 'checks'} left.` : '';
+  if (plan.done) return { state: 'done', reason: goal.done ? 'Marked done.' : 'Fully saved.', paceCents };
+  if (todayDate > goal.targetDate) {
+    return { state: 'behind', reason: `The date has passed with ${fmt(plan.remainingCents)} still needed.`, paceCents };
+  }
+  if (goal.savedCents <= 0 && n === 0) {
+    return { state: 'behind', reason: `Nothing saved and no paycheck left before the date. Needs ${fmt(plan.remainingCents)} now.`, paceCents };
+  }
+  if (goal.savedCents < paceCents) {
+    return {
+      state: 'behind',
+      reason: `${fmt(goal.savedCents)} saved, a steady pace is ${fmt(paceCents)} by today. ${needs || `Needs ${fmt(plan.remainingCents)} now.`}`,
+      paceCents,
+    };
+  }
+  return { state: 'on-track', reason: needs || `Needs ${fmt(plan.remainingCents)} now.`, paceCents };
 }
 
 /** Active goals in their order. Archived goals are left out. */

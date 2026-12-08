@@ -1,7 +1,7 @@
 import { fmtDay, fmtFull } from '../lib/dates';
-import { goalPlan, moveGoal, sortedGoals } from '../lib/goals';
+import { goalPlan, goalStatus, moveGoal, sortedGoals } from '../lib/goals';
 import { fmt } from '../lib/money';
-import { StatusBadge } from '../ui/bits';
+import { GoalBadge, GoalRule, StatusBadge } from '../ui/bits';
 import { moveGoalTo } from '../lib/order';
 import { useApp } from '../ui/ctx';
 import { SortableList } from '../ui/Sortable';
@@ -22,6 +22,7 @@ export function Goals() {
         <button type="button" className="btn primary block" onClick={() => ctx.openForm(goalSpec(ctx))}>Add goal</button>
         <h2 style={{ marginTop: 12 }}>Order</h2>
         <p className="sub">Drag the ⠿ handle to reorder, or use the arrows. The set-aside amounts follow the order.</p>
+        <GoalRule />
         <SortableList
           testId="sort-goals"
           items={goals} idOf={(g) => g.id} nameOf={(g) => g.name}
@@ -53,15 +54,17 @@ export function Goals() {
         const plan = goalPlan(g, data, today);
         const percent = Math.round(plan.progress * 100);
         const n = plan.landDates.length;
+        const status = goalStatus(g, data, today);
         return (
           <section key={g.id} className="card" data-goal={g.tag}>
             <div className="card-head">
-              <h2>{g.tag}. {g.name} <StatusBadge status={g.amountStatus} /></h2>
+              <h2>{g.tag}. {g.name} <GoalBadge state={status.state} /> <StatusBadge status={g.amountStatus} /></h2>
               <span className="amount">{percent}%</span>
             </div>
             <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={`${g.name} progress`}>
               <i style={{ width: `${percent}%` }} />
             </div>
+            <p className="sub" data-testid="goal-reason" style={{ marginTop: 6 }}>{status.reason}</p>
             <table className="data wraps">
               <tbody>
                 <tr><th>Target</th><td className="n">{fmt(g.targetCents)}</td></tr>
