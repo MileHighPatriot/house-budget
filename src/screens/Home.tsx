@@ -1,3 +1,6 @@
+import { useState, useSyncExternalStore } from 'react';
+import { removeOccurrence } from '../lib/actions';
+import { dismissedStore } from '../lib/dismissedStore';
 import { addDays, fmtAsOf, fmtDay, fmtFull, fmtWeekday } from '../lib/dates';
 import { firstShortfall, forecast } from '../lib/forecast';
 import { fmt, fmtSigned } from '../lib/money';
@@ -7,9 +10,10 @@ import { averageIncomeByOwner, averageSpending, averageWindow, spendTotal } from
 import { BillRow, Estimate, GoalBars } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { safeToSpend } from '../lib/safeToSpend';
+import { splitDismissed, warnings } from '../lib/warnings';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { LastSynced } from '../ui/SyncCards';
-import { balanceSpec, nextPaydays } from '../ui/forms';
+import { balanceSpec, confirmSpec, nextPaydays } from '../ui/forms';
 
 export function ShortfallCard() {
   const { data, today } = useApp();
@@ -91,6 +95,61 @@ export function SafeCard() {
   );
 }
 
+/** Things on the plan worth a second look. Each one can be dismissed; that is remembered on this device. */
+export function WarningsCard() {
+  const ctx = useApp();
+  const { data, today } = ctx;
+  const dismissed = useSyncExternalStore(dismissedStore.subscribe, dismissedStore.get);
+  const [all, setAll] = useState(false);
+  const { showing, hidden } = splitDismissed(warnings(data, today), dismissed);
+  if (showing.length === 0 && hidden.length === 0) return null;
+  const rows = all ? showing : showing.slice(0, 5);
+  return (
+    <section className="card" data-testid="warnings-card" data-count={showing.length}>
+      <div className="card-head">
+        <h2>Worth a look{showing.length > 0 ? ` (${showing.length})` : ''}</h2>
+      </div>
+      {showing.length === 0 && <p className="sub">Nothing new. Dismissed warnings stay hidden.</p>}
+      <ul className="list">
+        {rows.map((w) => (
+          <li key={w.id} data-warning={w.kind} data-id={w.id}>
+            <div className="item-name">{w.title}</div>
+            <div className="sub">{w.detail}</div>
+            <div className="btns" style={{ marginTop: 6 }}>
+              {w.removable && (
+                <button
+                  type="button" className="btn"
+                  onClick={() => {
+                    const { obligationId, dueDate } = w.removable!;
+                    ctx.openForm(confirmSpec('Remove this copy?', `${w.detail} The bill and its regular due dates stay.`, 'Remove this copy', () => {
+                      ctx.update((d) => removeOccurrence(d, obligationId, dueDate));
+                      ctx.toast('Copy removed');
+                    }));
+                  }}
+                >
+                  Remove this copy
+                </button>
+              )}
+              <button type="button" className="btn ghost" aria-label={`Dismiss: ${w.title}`} onClick={() => dismissedStore.dismiss(w.id)}>Dismiss</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="btns" style={{ marginTop: 6 }}>
+        {showing.length > 5 && (
+          <button type="button" className="btn ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all (${showing.length})`}</button>
+        )}
+        {hidden.length > 0 && (
+          <button type="button" className="btn ghost" data-testid="show-dismissed" onClick={() => dismissedStore.restore(hidden.map((w) => w.id))}>
+            Show dismissed ({hidden.length})
+          </button>
+        )}
+      </div>
+      <p className="caption">Warnings only: nothing changes unless you change it. Dismissing is remembered on this device.</p>
+    </section>
+  );
+}
+
 export function Home() {
   const ctx = useApp();
   const { data, today } = ctx;
@@ -129,6 +188,7 @@ export function Home() {
         </section>
 
         <ShortfallCard />
+        <WarningsCard />
 
         <section className="card tight" data-testid="next-pay">
           <h2>Next paychecks</h2>
