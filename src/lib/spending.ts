@@ -134,6 +134,9 @@ export function averageSpending(data: AppData, today: ISODate): SpendGroup[] {
 
 export const spendTotal = (groups: SpendGroup[]): number => groups.reduce((s, g) => s + g.cents, 0);
 
+/** The days the income average looks at: tomorrow through 52 weeks from today. The caption on Home shows the same days. */
+export const averageWindow = (today: ISODate): { from: ISODate; to: ISODate } => ({ from: addDays(today, 1), to: addDays(today, 364) });
+
 /**
  * What an average month brings in, per person: the pay expected over the next
  * 52 weeks from the streams that are in the forecast, divided by twelve. It
@@ -145,7 +148,8 @@ export const spendTotal = (groups: SpendGroup[]): number => groups.reduce((s, g)
 export function averageIncomeByOwner(data: AppData, today: ISODate): { owner: string; cents: number }[] {
   const totals = new Map<string, number>();
   for (const s of data.streams) if (s.includeInForecast && !s.archived) totals.set(s.owner, totals.get(s.owner) ?? 0);
-  for (const pay of allPay(data, addDays(today, 1), addDays(today, 364), true)) {
+  const { from, to } = averageWindow(today);
+  for (const pay of allPay(data, from, to, true)) {
     if (pay.status !== 'expected') continue;
     totals.set(pay.owner, (totals.get(pay.owner) ?? 0) + pay.cents);
   }

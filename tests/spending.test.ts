@@ -4,7 +4,7 @@ import { addExtraPay, expectFirstOfMonth, setPaused } from '../src/lib/streams';
 import { monthSummary } from '../src/lib/forecast';
 import { evenParts } from '../src/lib/plan';
 import { allPay, monthlyCents } from '../src/lib/schedule';
-import { averageIncome, averageIncomeByOwner, averageSpending, monthSpending, NO_CATEGORY, spendTotal, uncategorizedBills } from '../src/lib/spending';
+import { averageIncome, averageIncomeByOwner, averageSpending, averageWindow, monthSpending, NO_CATEGORY, spendTotal, uncategorizedBills } from '../src/lib/spending';
 import { TRANSFER_ID, type AppData } from '../src/lib/types';
 import { bill, seed } from './helpers';
 
@@ -159,5 +159,40 @@ describe('going out by category, from the bills', () => {
     // with no date, the bill's own amount, as before
     expect(monthlyCents(bill(data, NAME))).toBe(26000);
     expect(monthlyCents(bill(data, NAME), '2026-12-18')).toBe(0);
+  });
+
+  test('a bill stops counting when it is cancelled or its amount goes to zero; pay stops at the stream end date', () => {
+    const data = noEveryday(seed());
+    const old = bill(data, NAME);
+    const base = spendTotal(averageSpending(data, TODAY));
+    // there is no end date on a bill: it ends by being cancelled, or by a dated change to nothing
+    const cancelled = upsert(data, 'obligations', { ...old, status: 'cancelled' });
+    expect(spendTotal(averageSpending(cancelled, TODAY))).toBe(base - monthlyCents(old, TODAY));
+    const zeroed = upsert(data, 'obligations', { ...old, amountChanges: [{ from: TODAY, amountCents: 0, amountStatus: 'confirmed' }] });
+    expect(spendTotal(averageSpending(zeroed, TODAY))).toBe(base - monthlyCents(old, TODAY));
+    expect(averageSpending(zeroed, TODAY).flatMap((g) => g.lines).some((l) => l.label === old.name)).toBe(false);
+    // a stream with an end date pays nothing after it
+    const weekly = data.streams.find((x) => x.cadence === 'weekly')!;
+    const ended = upsert(data, 'streams', { ...weekly, endDate: '2027-01-31' });
+    const { from, to } = averageWindow(TODAY);
+    const after = allPay(ended, from, to, true).filter((p) => p.streamId === weekly.id && p.status === 'expected' && p.landDate > '2027-01-31');
+    expect(after).toEqual([]);
+    expect(averageIncome(ended, TODAY)).toBeLessThan(averageIncome(data, TODAY));
+  });
+
+  test('the income window is tomorrow through 52 weeks out, and the average uses exactly those days', () => {
+    expect(averageWindow('2026-11-29')).toEqual({ from: '2026-11-30', to: '2027-11-28' });
+    const data = noEveryday(seed());
+    const two = data.streams.find((x) => x.cadence === 'biweekly')!;
+    const base = averageIncome(data, TODAY);
+    const at = (datedDate: string): AppData => ({
+      ...data, payOverrides: [...data.payOverrides, { id: `w-${datedDate}`, streamId: two.id, datedDate, status: 'expected', actualCents: 120000 }],
+    });
+    const { to } = averageWindow(TODAY);
+    // one stored check that lands a year and more out is past the window
+    const far = allPay(at('2028-03-01'), '2028-01-01', '2028-12-31', true).find((p) => p.extra)!;
+    expect(far.landDate > to).toBe(true);
+    expect(averageIncome(at('2028-03-01'), TODAY)).toBe(base);
+    expect(averageIncome(at('2027-06-01'), TODAY)).toBeGreaterThan(base);
   });
 });

@@ -3,7 +3,7 @@ import { firstShortfall, forecast } from '../lib/forecast';
 import { fmt, fmtSigned } from '../lib/money';
 import { occurrences, showDate } from '../lib/schedule';
 import { BalanceChart } from '../ui/BalanceChart';
-import { averageIncomeByOwner, averageSpending, spendTotal } from '../lib/spending';
+import { averageIncomeByOwner, averageSpending, averageWindow, spendTotal } from '../lib/spending';
 import { BillRow, Estimate, GoalBars } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { NeedsMatching } from '../ui/MatchSheets';
@@ -67,6 +67,7 @@ export function Home() {
   const outgo = averageSpending(data, today);
   const typicalIn = income.reduce((s, o) => s + o.cents, 0);
   const typicalOut = spendTotal(outgo);
+  const basis = averageWindow(today);
   return (
     <div className="grid two">
       <div className="stack">
@@ -164,7 +165,8 @@ export function Home() {
           </li>
         </ul>
         <p className="caption">
-          From the budget as it is now: the pay expected over the next year, and every bill in the forecast at what it costs a month. It changes when a bill or a paycheck changes.
+          From the budget as it is now: the pay expected over the next year, and every bill in the forecast at what it costs a month. It changes when a bill or a paycheck changes.{' '}
+          <span data-testid="typical-window">Income based on {fmtFull(basis.from)} to {fmtFull(basis.to)}.</span>
         </p>
       </section>
     </div>
