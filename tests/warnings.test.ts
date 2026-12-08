@@ -72,6 +72,20 @@ describe('bill warnings', () => {
     expect(warnings(removeOccurrence(data, w.removable!.obligationId, w.removable!.dueDate), TODAY)).toEqual([]);
   });
 
+  test('same-name bills a week apart are a plan and are not listed; off any weekly pattern they are', () => {
+    const part = (data: AppData, id: string, date: string): AppData =>
+      upsert(data, 'obligations', { ...bill(data, NAME), id, name: 'Split payment', amountCents: 5000, schedule: { type: 'once', date } });
+    const weekly = ['2027-01-08', '2027-01-15', '2027-01-22'].reduce((d, date, i) => part(d, `part-${i}`, date), seed());
+    expect(kinds(weekly)).not.toContain('duplicate');
+    // two of them on uneven days in one month
+    const uneven = part(part(seed(), 'part-a', '2027-01-08'), 'part-b', '2027-01-19');
+    expect(warnings(uneven, TODAY).filter((w) => w.kind === 'duplicate').map((w) => w.id)).toEqual(['duplicate:part-a:part-b']);
+    // a weekly run with one more on a day that is already taken
+    expect(kinds(part(weekly, 'part-x', '2027-01-15'))).toContain('duplicate');
+    // two on the same day
+    expect(kinds(part(part(seed(), 'part-a', '2027-01-08'), 'part-b', '2027-01-08'))).toContain('duplicate');
+  });
+
   test('a paycheck that ends before it starts is reported, with the reason to leave it', () => {
     const start = seed();
     const two = start.streams.find((x) => x.cadence === 'biweekly')!;

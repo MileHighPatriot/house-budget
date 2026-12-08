@@ -45,7 +45,11 @@ export function warnings(data: AppData, today: ISODate): Warning[] {
   // a. two bills that look like the same bill, due in the same month
   const ahead = occurrences(data, monthStart(monthKey(today)), end).filter((o) => o.included && (o.status === 'unpaid' || o.status === 'open'));
   const months = new Map<string, Set<string>>();
-  for (const occ of ahead) months.set(occ.obligationId, (months.get(occ.obligationId) ?? new Set()).add(monthKey(occ.dueDate)));
+  const dueDates = new Map<string, ISODate[]>();
+  for (const occ of ahead) {
+    months.set(occ.obligationId, (months.get(occ.obligationId) ?? new Set()).add(monthKey(occ.dueDate)));
+    dueDates.set(occ.obligationId, [...(dueDates.get(occ.obligationId) ?? []), occ.dueDate]);
+  }
   // look-alikes are joined into one group, so three copies make one warning, not three
   const group = new Map<string, string>(bills.map((o) => [o.id, o.id]));
   const root = (id: string): string => { let r = id; while (group.get(r) !== r) r = group.get(r)!; return r; };
@@ -66,6 +70,10 @@ export function warnings(data: AppData, today: ISODate): Warning[] {
   for (const o of bills) sets.set(root(o.id), [...(sets.get(root(o.id)) ?? []), o]);
   for (const [key, set] of sets) {
     if (set.length < 2) continue;
+    // payments entered one by one a steady number of weeks apart are a plan, not copies
+    const dates = set.flatMap((o) => dueDates.get(o.id) ?? []).sort();
+    const step = set.every((o) => o.schedule.type === 'two-weeks') ? 14 : 7;
+    if (dates.every((d, i) => i === 0 || diffDays(d, dates[i - 1]) === step)) continue;
     const named = set.map((o) => `${o.name} (${billAmount(o, today)})`);
     out.push({
       id: `duplicate:${set.map((o) => o.id).sort().join(':')}`,
