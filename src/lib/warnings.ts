@@ -118,6 +118,8 @@ export function warnings(data: AppData, today: ISODate): Warning[] {
   for (const s of data.streams) {
     if (s.archived || !s.endDate || s.endDate >= s.startDate) continue;
     const kept = data.payOverrides.filter((o) => o.streamId === s.id && o.status === 'expected').length;
+    // checks entered one by one after the end date: the end date is there on purpose, to stop the regular ones
+    if (data.payOverrides.some((o) => o.streamId === s.id && o.status === 'expected' && o.datedDate > s.endDate!)) continue;
     out.push({
       id: `stream-dates:${s.id}`,
       kind: 'stream-dates', severity: 'low',

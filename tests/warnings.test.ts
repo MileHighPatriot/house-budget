@@ -93,10 +93,15 @@ describe('bill warnings', () => {
       ...upsert(start, 'streams', { ...two, startDate: '2026-12-16', endDate: '2026-12-15' }),
       payOverrides: [
         ...start.payOverrides,
-        { id: 'k1', streamId: two.id, datedDate: '2027-01-01', status: 'expected', actualCents: 50000 },
-        { id: 'k2', streamId: two.id, datedDate: '2027-01-16', status: 'expected', actualCents: 50000 },
+        { id: 'k1', streamId: two.id, datedDate: '2026-12-01', status: 'expected', actualCents: 50000 },
+        { id: 'k2', streamId: two.id, datedDate: '2026-12-15', status: 'expected', actualCents: 50000 },
       ],
     };
+    // checks entered one by one after the end date mean it is set up that way on purpose: nothing is listed
+    const after = { id: 'k3', streamId: two.id, datedDate: '2027-01-01', status: 'expected' as const, actualCents: 50000 };
+    expect(kinds({ ...data, payOverrides: [...data.payOverrides, after] })).not.toContain('stream-dates');
+    expect(kinds({ ...data, payOverrides: [...data.payOverrides, { ...after, status: 'skipped' as const }] })).toContain('stream-dates');
+    expect(kinds({ ...data, payOverrides: start.payOverrides })).toContain('stream-dates');
     const w = warnings(data, TODAY).find((x) => x.kind === 'stream-dates')!;
     expect(w).toMatchObject({ id: `stream-dates:${two.id}`, target: { type: 'stream', id: two.id } });
     expect(w.detail).toContain('2 checks');
