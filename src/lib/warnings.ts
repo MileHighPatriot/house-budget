@@ -46,20 +46,34 @@ export function warnings(data: AppData, today: ISODate): Warning[] {
   const ahead = occurrences(data, monthStart(monthKey(today)), end).filter((o) => o.included && (o.status === 'unpaid' || o.status === 'open'));
   const months = new Map<string, Set<string>>();
   for (const occ of ahead) months.set(occ.obligationId, (months.get(occ.obligationId) ?? new Set()).add(monthKey(occ.dueDate)));
+  // look-alikes are joined into one group, so three copies make one warning, not three
+  const group = new Map<string, string>(bills.map((o) => [o.id, o.id]));
+  const root = (id: string): string => { let r = id; while (group.get(r) !== r) r = group.get(r)!; return r; };
+  const firstMonth = new Map<string, string>();
   for (let i = 0; i < bills.length; i++) {
     for (let j = i + 1; j < bills.length; j++) {
       const [a, b] = [bills[i], bills[j]];
       if (!alike(plainName(a.name), plainName(b.name))) continue;
       const shared = [...(months.get(a.id) ?? [])].filter((m) => months.get(b.id)?.has(m)).sort()[0];
       if (!shared) continue;
-      out.push({
-        id: `duplicate:${[a.id, b.id].sort().join(':')}`,
-        kind: 'duplicate', severity: 'medium',
-        title: 'Two bills look alike',
-        detail: `${a.name} (${billAmount(a, today)}) and ${b.name} (${billAmount(b, today)}) are both due in ${fmtMonth(shared)}. If both are real, dismiss this.`,
-        target: { type: 'bill', id: a.id },
-      });
+      const [ra, rb] = [root(a.id), root(b.id)];
+      const month = [shared, firstMonth.get(ra), firstMonth.get(rb)].filter((m): m is string => !!m).sort()[0];
+      group.set(rb, ra);
+      firstMonth.set(ra, month);
     }
+  }
+  const sets = new Map<string, Obligation[]>();
+  for (const o of bills) sets.set(root(o.id), [...(sets.get(root(o.id)) ?? []), o]);
+  for (const [key, set] of sets) {
+    if (set.length < 2) continue;
+    const named = set.map((o) => `${o.name} (${billAmount(o, today)})`);
+    out.push({
+      id: `duplicate:${set.map((o) => o.id).sort().join(':')}`,
+      kind: 'duplicate', severity: 'medium',
+      title: set.length === 2 ? 'Two bills look alike' : `${set.length} bills look alike`,
+      detail: `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]} are ${set.length === 2 ? 'both' : 'all'} due in ${fmtMonth(firstMonth.get(key)!)}. If ${set.length === 2 ? 'both' : 'all'} are real, dismiss this.`,
+      target: { type: 'bill', id: set[0].id },
+    });
   }
 
   // b. one due date that does not fit its bill

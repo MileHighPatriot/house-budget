@@ -31,6 +31,10 @@ describe('bill warnings', () => {
     expect(list[0].detail).toContain('Road tags (car)');
     expect(list[0].detail).toContain('Road tags (truck)');
     expect(list.filter((w) => w.kind === 'duplicate')).toHaveLength(1);
+    // a third copy joins the same warning instead of adding two more
+    const three = warnings(upsert(data, 'obligations', { ...bill(data, 'Road tags (truck)'), id: 'tags-c', name: 'Road tags (van)' }), TODAY).filter((w) => w.kind === 'duplicate');
+    expect(three).toHaveLength(1);
+    expect(three[0]).toMatchObject({ id: 'duplicate:tags-a:tags-b:tags-c', title: '3 bills look alike' });
     // the same pair gives the same id on another day, so a dismissal sticks
     expect(warnings(data, '2026-12-05')[0].id).toBe(list[0].id);
     // different months, a different name, or one left out of the forecast: no warning
