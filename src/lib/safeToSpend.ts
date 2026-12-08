@@ -1,4 +1,4 @@
-// What can be spent today without going short before the next paycheck. It
+// What can be spent today without sending any day of the forecast short. It
 // reads the day-by-day forecast and adds nothing of its own to that math.
 
 import { addDays, maxDate } from './dates';
@@ -7,20 +7,23 @@ import { allPay } from './schedule';
 import type { AppData, ISODate } from './types';
 
 export interface SafeToSpend {
-  /** The lowest balance up to the next paycheck, less the cushion. Never below zero. */
+  /**
+   * The lowest balance of the whole forecast, less the cushion. Never below zero.
+   * Money spent today is gone on every later day, so the lowest day ahead sets it.
+   */
   cents: number;
   cushionCents: number;
-  /** The days looked at, both included. */
+  /** Today through the next paycheck, both included. */
   windowFrom: ISODate;
   windowTo: ISODate;
-  /** The lowest day in those days: the one that sets the amount. */
+  /** The lowest day in those days. Shown beside the amount; it no longer sets it alone. */
   limitDate: ISODate;
   limitCents: number;
   /** The next paycheck. Missing when none is expected inside the forecast: the days then run to its end. */
   payday?: { date: ISODate; label: string };
-  /** Set when a day up to the paycheck is below the cushion. */
+  /** Set when any day of the forecast is below the cushion: the first such day. */
   short?: { date: ISODate; gapCents: number; causes: string[] };
-  /** The lowest day from here to the end of the forecast. A dip after the paycheck is not covered by the amount. */
+  /** The lowest day from here to the end of the forecast: the one that sets the amount. */
   horizonLow: { date: ISODate; cents: number };
   /** The balance was read on a later day than today, so the days start there. */
   asOfAfterToday: boolean;
@@ -40,10 +43,10 @@ export function safeToSpend(data: AppData, today: ISODate): SafeToSpend {
   const ahead = forecast(data, today).filter((d) => d.date >= from);
   const inWindow = ahead.filter((d) => d.date <= to);
   const limit = lowest(inWindow);
-  const firstShort = inWindow.find((d) => d.balanceCents < cushionCents);
+  const firstShort = ahead.find((d) => d.balanceCents < cushionCents);
   const low = lowest(ahead);
   return {
-    cents: Math.max(0, limit.balanceCents - cushionCents),
+    cents: Math.max(0, Math.min(limit.balanceCents, low.balanceCents) - cushionCents),
     cushionCents,
     windowFrom: from,
     windowTo: to,

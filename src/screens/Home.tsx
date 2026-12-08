@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { removeOccurrence } from '../lib/actions';
 import { dismissedStore } from '../lib/dismissedStore';
 import { addDays, fmtAsOf, fmtDay, fmtFull, fmtWeekday } from '../lib/dates';
-import { firstShortfall, forecast } from '../lib/forecast';
+import { firstShortfall, forecast, horizonEnd } from '../lib/forecast';
 import { fmt, fmtSigned } from '../lib/money';
 import { occurrences, showDate } from '../lib/schedule';
 import { BalanceChart } from '../ui/BalanceChart';
@@ -62,11 +62,11 @@ export function SafeCard() {
   const { data, today } = useApp();
   const safe = safeToSpend(data, today);
   const account = data.accounts[0];
-  const later = safe.horizonLow.date > safe.windowTo && safe.horizonLow.cents < safe.limitCents;
   return (
     <section
       className={`card tight${safe.short ? ' alert' : ''}`} data-testid="safe-card"
-      data-cents={safe.cents} data-limit={safe.limitDate} data-to={safe.windowTo} data-short={safe.short ? safe.short.date : ''}
+      data-cents={safe.cents} data-limit={safe.horizonLow.date} data-window-low={safe.limitCents} data-window-date={safe.limitDate}
+      data-to={safe.windowTo} data-short={safe.short ? safe.short.date : ''}
     >
       <div className="label">Safe to spend today</div>
       <div className={`big num safe-num${safe.short ? ' neg' : ''}`} data-testid="safe">{fmt(safe.cents)}</div>
@@ -76,20 +76,18 @@ export function SafeCard() {
           {safe.short.causes.length > 0 ? `: ${safe.short.causes.join(', ')}` : ''}.
         </p>
       ) : (
-        <p className="sub">
-          Lowest on {fmtWeekday(safe.limitDate)}
-          {safe.cushionCents > 0 ? `, keeping ${fmt(safe.cushionCents)} back` : ''}.
+        <p className="sub" data-testid="safe-ahead">
+          Lowest ahead: {fmtDay(safe.horizonLow.date)}
+          {safe.cushionCents > 0 ? `, keeping ${fmt(safe.cushionCents)} back` : ''}
         </p>
       )}
-      <p className="sub">
-        {safe.payday
-          ? `Looks at today until ${fmtWeekday(safe.payday.date)} (${safe.payday.label}).`
-          : `No paycheck is expected, so it looks to ${fmtFull(safe.windowTo)}.`}
-        {safe.asOfAfterToday ? ` The balance is dated after today, so it starts ${fmtDay(safe.windowFrom)}.` : ''}
+      <p className="sub" data-testid="safe-window">
+        {safe.payday ? 'Lowest before next payday' : 'Lowest in the forecast'}: {fmt(safe.limitCents)} ({fmtDay(safe.limitDate)})
       </p>
       <p className="caption" data-testid="safe-low">
-        Lowest in the whole forecast: {fmt(safe.horizonLow.cents)} on {fmtDay(safe.horizonLow.date)}.
-        {later ? ' That dip comes after the paycheck and is not covered by this number.' : ''}{' '}
+        {safe.payday ? `Next payday is ${fmtWeekday(safe.payday.date)} (${safe.payday.label}). ` : 'No paycheck is expected. '}
+        {safe.short ? '' : `Spending this today keeps every day through ${fmtFull(horizonEnd(data, today))} at or above ${safe.cushionCents > 0 ? 'your cushion' : 'zero'}.`}
+        {safe.asOfAfterToday ? ` The balance is dated after today, so it starts ${fmtDay(safe.windowFrom)}.` : ''}{' '}
         From the {account.nickname} balance as of {fmtAsOf(account.balanceAsOf)}.
       </p>
     </section>
