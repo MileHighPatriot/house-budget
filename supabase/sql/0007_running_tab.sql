@@ -14,7 +14,7 @@
 begin;
 
 alter table house_budget.obligations
-  add column tab_from date,
-  add column tab_rollover boolean;
+  add column if not exists tab_from date,
+  add column if not exists tab_rollover boolean;
 
 commit;

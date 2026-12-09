@@ -133,7 +133,7 @@ export function autoLog(data: AppData, today: ISODate): { data: AppData; logged:
   return { data: next, logged };
 }
 
-/** "3 purchases logged on Cigars and Tesla charging." Empty when nothing was logged. */
+/** "3 purchases logged on Snacks and Coffee." Empty when nothing was logged. */
 export function autoLogText(logged: AutoLogged[]): string {
   if (logged.length === 0) return '';
   const names = [...new Set(logged.map((l) => l.name))];
