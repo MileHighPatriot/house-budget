@@ -38,6 +38,7 @@ declare
     "import_mappings": {"name": "Test layout", "bank_nickname": "Test", "columns": {"date": "Date"}},
     "matches": {"row_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "target_type": "bill", "target_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "target_date": "2026-01-01"},
     "tips_log": {"work_date": "2026-01-02", "cents": 1500},
+    "tip_releases": {"tab_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "release_date": "2026-01-02", "cents": 500},
     "snapshots": {},
     "settings": {"horizon_days": 90, "everyday_status": "estimate"},
     "devices": {"name": "Test device"}
