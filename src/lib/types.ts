@@ -317,17 +317,38 @@ export interface Settings extends Stamped {
   includeEveryday: boolean;
   everydayDailyCents: number;
   everydayStatus: 'confirmed' | 'estimate';
+  /** The spending tab that logged tips go into (a bill's id). Unset: tips are a log only. */
+  tipsTabId?: string;
   /** Backup reminder: after this many days or this many changes, whichever comes first. */
   reminder: { on: boolean; days: number; changes: number };
 }
 
 /**
- * Tips from one shift. A log only: it is never income in the forecast, the
- * month totals or the average month.
+ * Tips from one shift. Never income in the forecast, the month totals or the
+ * average month. With a tab set, the entry adds to that spending tab's
+ * allowance once the money has arrived (see tabs.ts): money set aside, not
+ * money coming in.
  */
 export interface TipEntry extends Stamped {
   id: string;
   workDate: ISODate;
+  cents: number;
+  note: string;
+  /** These tips came on a paycheck, not as cash. */
+  fromPaycheck?: boolean;
+  /** The paycheck they came on: an income stream and one of its dated paydays. */
+  payStreamId?: string;
+  payDate?: ISODate;
+  /** The spending tab they go into (a bill's id). Unset: log only. */
+  tabId?: string;
+}
+
+/** Tip money taken back out of a spending tab, to use on anything. Deleting the record undoes it. */
+export interface TipRelease extends Stamped {
+  id: string;
+  /** The spending tab it is released from (a bill's id). */
+  tabId: string;
+  date: ISODate;
   cents: number;
   note: string;
 }
@@ -335,7 +356,7 @@ export interface TipEntry extends Stamped {
 /** The lists of records that sync between devices. */
 export const COLLECTIONS = [
   'accounts', 'streams', 'payOverrides', 'obligations', 'occurrenceOverrides', 'goals',
-  'transactions', 'categories', 'categoryRules', 'importMappings', 'matches', 'tips',
+  'transactions', 'categories', 'categoryRules', 'importMappings', 'matches', 'tips', 'tipReleases',
 ] as const;
 export type Collection = (typeof COLLECTIONS)[number];
 
@@ -418,6 +439,7 @@ export interface AppData {
   importMappings: ImportMapping[];
   matches: Match[];
   tips: TipEntry[];
+  tipReleases: TipRelease[];
   snapshot: Snapshot;
   settings: Settings;
   tombstones: Tombstone[];
@@ -426,7 +448,7 @@ export interface AppData {
   remote: RemoteState;
 }
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Seed records carry this stamp on every device, so untouched seeds never conflict. */
 export const SEED_STAMP = '2026-11-29T05:47:00.000Z';

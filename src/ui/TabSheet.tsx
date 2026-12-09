@@ -4,7 +4,8 @@ import { fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { fmt, toInput } from '../lib/money';
 import { occurrences, type Occurrence } from '../lib/schedule';
 import { addCharge, editCharge, removeCharge } from '../lib/tabCharges';
-import { carriedLine, freshLine, tabLine, tabsNow, tabsOver, tabWeek, type TabCharge, type TabWeek } from '../lib/tabs';
+import { carriedLine, freshLine, tabLine, tabsNow, tabsOver, tabWeek, tipsAdded, tipsLine, type TabCharge, type TabWeek } from '../lib/tabs';
+import { releaseTips, tipsLeft, undoRelease } from '../lib/tips';
 import type { ISODate, Obligation } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
 import { money, str, type FormSpec } from './Form';
@@ -44,6 +45,65 @@ export function chargeSpec(ctx: Ctx, ob: Obligation, week: TabWeek, charge?: Tab
   };
 }
 
+/** "Use tips elsewhere": take unspent tip money back out of a tab. Never more than the unspent tips. */
+export function releaseSpec(ctx: Ctx, ob: Obligation, suggestCents?: number): FormSpec {
+  const left = tipsLeft(ctx.data, ob.id, ctx.today);
+  return {
+    title: 'Use tips elsewhere',
+    note: `${fmt(left)} of tips in ${ob.name} is not spent. What you release goes back to safe to spend. The week's own allowance is not touched. You can undo it.`,
+    fields: [
+      { key: 'amount', label: 'Amount to release', type: 'money' },
+      { key: 'note', label: 'Note', type: 'text', optional: true },
+    ],
+    values: { amount: toInput(Math.min(left, suggestCents ?? left)), note: '' },
+    submitLabel: 'Release',
+    onSubmit: (v) => {
+      const cents = money(v.amount);
+      if (cents <= 0) return 'Amount: enter more than zero.';
+      if (cents > left) return `Amount: only ${fmt(left)} of tips is unspent.`;
+      const next = releaseTips(ctx.data, ob.id, { cents, note: str(v.note) }, ctx.today);
+      if (typeof next === 'string') return next;
+      ctx.update((d) => {
+        const again = releaseTips(d, ob.id, { cents, note: str(v.note) }, ctx.today);
+        return typeof again === 'string' ? d : again;
+      });
+      ctx.toast(`${fmt(cents)} of tips released from ${ob.name}`);
+    },
+  };
+}
+
+/** The tips in a tab week: what is left of the base and of the tips, what was released (with undo), and what is still expected. */
+export function TabTips({ ob, week }: { ob: Obligation; week: TabWeek }) {
+  const ctx = useApp();
+  const line = tipsLine(week);
+  if (!line && week.releases.length === 0) return null;
+  return (
+    <div
+      data-testid="tab-tips" data-base-left={week.baseLeftCents} data-tips-left={week.tipsLeftCents} data-tips-landed={week.tipsLandedCents}
+      data-tips-released={week.tipsReleasedCents} data-tips-expected={week.tipsExpectedCents}
+    >
+      {line && <div className="sub" data-testid="tab-tips-line">{line}</div>}
+      {week.tipsExpectedCents > 0 && (
+        <div className="sub dim" data-testid="tab-tips-expected">{fmt(week.tipsExpectedCents)} of tips expected. Not counted until it arrives.</div>
+      )}
+      {week.releases.map((r) => (
+        <div key={r.id} className="row between" data-release={r.id} data-cents={r.cents}>
+          <span className="sub grow">Released {fmt(r.cents)} on {fmtDay(r.date)}{r.note ? ` · ${r.note}` : ''}</span>
+          <button
+            type="button" className="btn ghost" aria-label={`Undo the ${fmt(r.cents)} release on ${fmtDay(r.date)}`}
+            onClick={() => { ctx.update((d) => undoRelease(d, r.id)); ctx.toast('Release undone. The tips are back in the tab.'); }}
+          >
+            Undo
+          </button>
+        </div>
+      ))}
+      {!week.ended && week.tipsLeftCents > 0 && (
+        <button type="button" className="btn" data-testid="release-tips" onClick={() => ctx.openForm(releaseSpec(ctx, ob))}>Use tips elsewhere</button>
+      )}
+    </div>
+  );
+}
+
 /** One week of a running tab: what is spent and left, every charge, and adding one. */
 function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart: ISODate }) {
   const ctx = useApp();
@@ -61,7 +121,9 @@ function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart
         <br />
         <span className={week.overCents > 0 ? 'neg strong' : 'strong'} data-testid="tab-line">{tabLine(week)}</span>
         {carried && <><br /><span data-testid="tab-carried">{carried}</span></>}
+        {tipsAdded(week) && <><br /><span data-testid="tab-tips-added">{tipsAdded(week)}</span></>}
       </p>
+      <TabTips ob={ob} week={week} />
       <button type="button" className="btn primary block" data-testid="add-charge" onClick={() => ctx.openForm(chargeSpec(ctx, ob, week))}>
         Add a charge
       </button>
@@ -177,6 +239,7 @@ export function TabCards() {
           <section
             key={ob.id} className="card tight" data-testid="tab-card" data-tab-card={ob.name} data-allowance={week.allowanceCents}
             data-spent={week.spentCents} data-left={week.leftCents} data-over={week.overCents} data-carried={week.carriedInCents}
+            data-base-left={week.baseLeftCents} data-tips-left={week.tipsLeftCents}
           >
             <div className="row between">
               <div className="grow">
@@ -189,9 +252,11 @@ export function TabCards() {
               <i style={{ width: `${percent}%`, ...(over ? { background: 'var(--red-text)' } : {}) }} />
             </div>
             <div className="sub">
-              {carried || `Allowance ${fmt(week.allowanceCents)}`}
+              {carried || `Allowance ${fmt(week.baseAllowanceCents)}`}
+              {tipsAdded(week) ? ` ${tipsAdded(week)}` : ''}
               {ob.tabRollover ? ' · leftover rolls over' : ' · leftover goes back'}
             </div>
+            <TabTips ob={ob} week={week} />
             {fresh && (ob.matchWords ?? []).some((w) => w.trim() !== '') && <div className="sub" data-testid="tab-fresh">{fresh}</div>}
             {week.charges.length > 0 && (
               <ul className="list" data-testid="tab-card-charges">

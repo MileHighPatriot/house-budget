@@ -222,6 +222,8 @@ const steps: Record<number, (data: Loose, ctx: MigrateContext) => Loose> = {
 };
 // 8 -> 9: the tips log arrives, empty.
 steps[8] = (data) => ({ ...data, tips: data.tips ?? [] });
+// 9 -> 10: tips can go into a spending tab, and be released from it. The list of releases arrives, empty.
+steps[9] = (data) => ({ ...data, tipReleases: data.tipReleases ?? [] });
 
 export function migrate(input: unknown, ctx: MigrateContext): AppData {
   let data = input as Loose;

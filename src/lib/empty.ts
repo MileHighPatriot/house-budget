@@ -15,7 +15,7 @@ export function emptyData(deviceId: string, now: string): AppData {
     schemaVersion: SCHEMA_VERSION,
     accounts: [], streams: [], payOverrides: [], obligations: [], occurrenceOverrides: [], goals: [], transactions: [],
     categories: builtInCategories(0).map((c) => ({ ...c, updatedAt: SEED_STAMP, updatedBy: SEED_DEVICE })),
-    categoryRules: [], importMappings: [], matches: [], tips: [],
+    categoryRules: [], importMappings: [], matches: [], tips: [], tipReleases: [],
     snapshot: {
       label: '', incomeCents: 0, incomeByOwner: [], outgoCents: 0, categories: [], netCents: 0, altNetCents: 0, altNote: '',
       updatedAt: SEED_STAMP, updatedBy: SEED_DEVICE,

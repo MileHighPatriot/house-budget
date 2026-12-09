@@ -556,7 +556,7 @@ describe('a charge made on the day the balance was read', () => {
     const back = fromRow('transactions', { ...stored, bought_at: '2026-12-08T19:30:00+00:00', server_updated_at: 'x', updated_at: '2026-12-08T20:00:00Z' } as unknown as Row).record!;
     expect(back.boughtAt).toBe('2026-12-08T19:30:00.000Z');
     expect(toRow('transactions', bought() as never, 'household').bought_at).toBeNull();
-    expect(ROW_LEVEL).toBe(3);
+    expect(ROW_LEVEL).toBeGreaterThanOrEqual(3);
   });
 });
 

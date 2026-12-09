@@ -12,6 +12,8 @@ import { memoryStorage } from '../src/lib/storage';
 import { Store } from '../src/lib/store';
 import { contentKey, sameContent, shared, sharedSettings } from '../src/lib/sync';
 import { SEED_STAMP, SYNC_TABLES, type AppData, type Transaction } from '../src/lib/types';
+import { tabPeriod } from '../src/lib/tabs';
+import { addTip, releaseTips, setTipsTarget, undoRelease } from '../src/lib/tips';
 import { isUuid } from '../src/lib/uuid';
 import { FakeRemote } from './fakeRemote';
 import { bill, seed } from './helpers';
@@ -87,14 +89,14 @@ describe('rows', () => {
 
   test('every column the app writes exists in the database schema, and no identifier column does', () => {
     // the first script, plus the later ones that add a whole table
-    const sql = ['0001_house_budget.sql', '0005_tips_log.sql'].map((f) => readFileSync(`supabase/sql/${f}`, 'utf8')).join('\n');
+    const sql = ['0001_house_budget.sql', '0005_tips_log.sql', '0009_tips_into_tab.sql'].map((f) => readFileSync(`supabase/sql/${f}`, 'utf8')).join('\n');
     for (const table of SYNC_TABLES) {
       const spec = TABLES[table];
-      const body = new RegExp(`create table house_budget\\.${spec.name} \\(([\\s\\S]*?)\\n\\);`).exec(sql)?.[1];
+      const body = new RegExp(`create table (?:if not exists )?house_budget\\.${spec.name} \\(([\\s\\S]*?)\\n\\);`).exec(sql)?.[1];
       expect(body, spec.name).toBeTruthy();
       const columns = new Set(body!.split('\n').map((line) => line.trim().split(' ')[0]));
       // columns added by later scripts
-      for (const later of ['supabase/sql/0003_bill_plans.sql', 'supabase/sql/0006_fee_accepted.sql', 'supabase/sql/0007_running_tab.sql', 'supabase/sql/0008_bought_at.sql']) {
+      for (const later of ['supabase/sql/0003_bill_plans.sql', 'supabase/sql/0006_fee_accepted.sql', 'supabase/sql/0007_running_tab.sql', 'supabase/sql/0008_bought_at.sql', 'supabase/sql/0009_tips_into_tab.sql']) {
         const added = new RegExp(`alter table house_budget\\.${spec.name}\\n([\\s\\S]*?);`).exec(readFileSync(later, 'utf8'))?.[1] ?? '';
         for (const m of added.matchAll(/add column (?:if not exists )?([a-z_]+)/g)) columns.add(m[1]);
       }
@@ -194,6 +196,42 @@ describe('edits travel', () => {
     await settle(b, a);
     expect(a.data().goals.find((g) => g.id === goal.id)?.name).toBe('Back again');
     expect(a.data().tombstones.some((t) => t.id === goal.id)).toBe(false);
+  });
+});
+
+describe('tips into a spending tab travel like everything else', () => {
+  test('a tip, a release, its undo and the picked tab reach the other phone', async () => {
+    const { remote, a, b } = await household();
+    const tab = { ...bill(a.data(), 'Rent'), id: randomId(), name: 'Snacks', kind: 'expense' as const, schedule: { type: 'weekly' as const, date: '2026-12-04' }, startDate: '2026-12-04', tabFrom: '2026-12-04' };
+    const tipId = randomId();
+    a.update((d) => setTipsTarget(upsert(d, 'obligations', tab), tab.id));
+    a.update((d) => addTip(d, { workDate: '2026-11-20', cents: 2000, fromPaycheck: true, tabId: tab.id }, tipId));
+    const today = '2026-12-05';
+    a.update((d) => {
+      const next = releaseTips(d, tab.id, { cents: 800, note: 'Lunch' }, today);
+      if (typeof next === 'string') throw new Error(next);
+      return next;
+    });
+    await settle(a, b);
+    expect(b.data().settings.tipsTabId).toBe(tab.id);
+    expect(b.data().tips.find((t) => t.id === tipId)).toMatchObject({ cents: 2000, fromPaycheck: true, tabId: tab.id });
+    expect(b.data().tipReleases).toHaveLength(1);
+    expect(b.data().tipReleases[0]).toMatchObject({ tabId: tab.id, date: today, cents: 800, note: 'Lunch' });
+    // both phones work out the same tab
+    expect(tabPeriod(b.data(), tab.id, today)).toEqual(tabPeriod(a.data(), tab.id, today));
+    expect(tabPeriod(b.data(), tab.id, today)).toMatchObject({ tipsLandedCents: 2000, tipsReleasedCents: 800, tipsLeftCents: 1200 });
+    const row = [...remote.rows.entries()].find(([k]) => k.startsWith('tip_releases/'))![1];
+    expect(row).toMatchObject({ tab_id: tab.id, release_date: today, cents: 800, deleted_at: null });
+    // the other phone undoes it: the row is marked deleted, not removed, and the first phone follows
+    b.update((d) => undoRelease(d, d.tipReleases[0].id));
+    await settle(b, a);
+    expect(a.data().tipReleases).toEqual([]);
+    expect([...remote.rows.entries()].find(([k]) => k.startsWith('tip_releases/'))![1].deleted_at).toBeTruthy();
+    expect(tabPeriod(a.data(), tab.id, today)).toMatchObject({ tipsReleasedCents: 0, tipsLeftCents: 2000 });
+    // picking no tab clears it for both
+    a.update((d) => setTipsTarget(d, undefined));
+    await settle(a, b);
+    expect(b.data().settings.tipsTabId).toBeUndefined();
   });
 });
 

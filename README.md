@@ -188,6 +188,15 @@ A late fee accepted for one due date (so that month stops warning) needs one col
 
 The tips log (tips per shift, added up by pay week, never counted as income) needs its own table: `supabase/sql/0005_tips_log.sql`. Run it once in the SQL editor before using a build that has the log.
 
+**Tips into a spending tab.** Settings has a tips card where one spending tab can be picked. New tip entries then go to that tab by default, and each entry can be sent somewhere else or kept as a log line.
+- Tips are never income. The paycheck stays at base pay in the forecast, and tips that have not arrived are in no number anywhere. They show greyed out as "expected".
+- A tip entry has arrived when the paycheck it is linked to is in as landed (a matched deposit, or an amount typed in), or, with no paycheck linked, once the balance has been read on or after the entry's date.
+- Arrived tips add to the tab's allowance for that week. The deposit is already in the balance, so setting the same amount aside leaves safe to spend where it was before the deposit.
+- Charges use the week's own allowance first, then the tips. With "leftover rolls over", unspent tips roll on too. Without it they go back to the account when the week ends.
+- "Use tips elsewhere" (on the tab card, the week sheet and a tip entry) takes unspent tips back out. It can never take more than the unspent tips, and Undo puts them back.
+- All of it is worked out in one place, `tabWeeks()` in `src/lib/tabs.ts`, which every screen reads.
+- The columns and the `tip_releases` table are in `supabase/sql/0009_tips_into_tab.sql`. It is safe to run more than once.
+
 ## Importing a bank CSV
 
 Settings > Import bank CSV, in four steps: pick the file, map the columns, preview, save. Nothing is saved before the last step.

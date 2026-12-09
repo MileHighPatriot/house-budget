@@ -147,7 +147,14 @@ export const TABLES: Record<SyncTable, TableSpec> = {
   },
   tips: {
     name: 'tips_log',
-    fields: [['workDate', 'work_date', 'date'], ['cents', 'cents', 'int'], ['note', 'note', 'text', '']],
+    fields: [
+      ['workDate', 'work_date', 'date'], ['cents', 'cents', 'int'], ['note', 'note', 'text', ''], ['fromPaycheck', 'from_paycheck', 'bool'],
+      ['payStreamId', 'pay_stream_id', 'uuid'], ['payDate', 'pay_date', 'date'], ['tabId', 'tab_id', 'uuid'],
+    ],
+  },
+  tipReleases: {
+    name: 'tip_releases',
+    fields: [['tabId', 'tab_id', 'uuid'], ['date', 'release_date', 'date'], ['cents', 'cents', 'int'], ['note', 'note', 'text', '']],
   },
   snapshot: {
     name: 'snapshots',
@@ -161,7 +168,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
     name: 'settings',
     fields: [
       ['horizonDays', 'horizon_days', 'int'], ['cushionCents', 'cushion_cents', 'int', 0], ['includeEveryday', 'include_everyday', 'bool', false],
-      ['everydayDailyCents', 'everyday_daily_cents', 'int', 0], ['everydayStatus', 'everyday_status', 'text'],
+      ['everydayDailyCents', 'everyday_daily_cents', 'int', 0], ['everydayStatus', 'everyday_status', 'text'], ['tipsTabId', 'tips_tab_id', 'uuid'],
     ],
   },
   devices: { name: 'devices', fields: [['name', 'name', 'text', '']] },

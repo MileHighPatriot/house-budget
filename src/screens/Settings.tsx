@@ -4,6 +4,7 @@ import { toInput } from '../lib/money';
 import { waitingCount } from '../lib/remote/engine';
 import { statusLine } from '../lib/remote/syncer';
 import { fmtInstant } from '../lib/sync';
+import { setTipsTarget, tipsTarget, tipTabs } from '../lib/tips';
 import { BankCard } from '../ui/BankCard';
 import { SyncCards } from '../ui/SyncCards';
 import { useApp } from '../ui/ctx';
@@ -56,12 +57,39 @@ export function Settings() {
     },
   };
 
+  const tabs = tipTabs(data);
+  const tipsSpec: FormSpec = {
+    title: 'Tips',
+    fields: [{
+      key: 'tab', label: 'New tips go to', type: 'select', optional: true,
+      options: [{ value: '', label: 'Nowhere: a log only' }, ...tabs.map((t) => ({ value: t.id, label: `${t.name} spending tab` }))],
+    }],
+    values: { tab: tipsTarget(data)?.id ?? '' },
+    submitLabel: 'Save',
+    onSubmit: (v) => {
+      ctx.update((d) => setTipsTarget(d, str(v.tab) || undefined));
+      ctx.toast('Tips setting saved');
+    },
+  };
+
   return (
     <div className="grid two">
-      <section className="card">
-        <h2>Forecast</h2>
-        <FormBody key={formKey} spec={forecastSpec} onDone={() => setFormKey((k) => k + 1)} />
-      </section>
+      <div className="stack">
+        <section className="card">
+          <h2>Forecast</h2>
+          <FormBody key={formKey} spec={forecastSpec} onDone={() => setFormKey((k) => k + 1)} />
+        </section>
+        {tabs.length > 0 && (
+          <section className="card" data-testid="tips-setting">
+            <h2>Tips</h2>
+            <p className="note">
+              Tips you log can add to one spending tab once the money has arrived. They are never counted as income, and
+              you can take unspent tips back out of the tab. Tips already logged keep where they go.
+            </p>
+            <FormBody key={`tips${formKey}${tipsTarget(data)?.id ?? ''}`} spec={tipsSpec} onDone={() => setFormKey((k) => k + 1)} />
+          </section>
+        )}
+      </div>
 
       <div className="stack">
         {ctx.session && (

@@ -8,7 +8,7 @@ export interface Field {
   label: string;
   type: 'money' | 'text' | 'date' | 'datetime' | 'number' | 'select' | 'toggle';
   options?: { value: string; label: string }[];
-  /** Money and text fields may be left blank. */
+  /** Money and text fields may be left blank, and a list may have a blank choice. */
   optional?: boolean;
   showIf?: (values: Values) => boolean;
   placeholder?: string;

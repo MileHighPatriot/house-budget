@@ -5,8 +5,8 @@
 
 import { addDays, diffDays, fmtDay, nowLocal } from './dates';
 import { fmt } from './money';
-import { amountOn, linkKey, links, type Link } from './schedule';
-import type { Account, AppData, ISODate, Obligation, Transaction } from './types';
+import { amountOn, linkKey, links, payOccurrences, type Link, type Links } from './schedule';
+import type { Account, AppData, ISODate, Obligation, TipEntry, TipRelease, Transaction } from './types';
 import { BANK_BATCH, PENDING_BATCH } from '../../supabase/functions/_shared/purchases';
 
 export { BANK_BATCH, PENDING_BATCH };
@@ -46,7 +46,32 @@ export interface TabWeek {
   /** The week's last day has passed: nothing more is expected to come out for it. */
   ended: boolean;
   charges: TabCharge[];
+  // --- tips put into this tab. All zero when there are none. ---
+  /** The week's own money to spend: its amount plus what was carried, never below zero. No tips in it. */
+  baseAllowanceCents: number;
+  /** What is left of that. Charges use this up before any tips. */
+  baseLeftCents: number;
+  /** Unspent tips carried in from the week before. */
+  tipsCarriedInCents: number;
+  /** Tips that arrived in this week. */
+  tipsLandedCents: number;
+  /** Tips taken back out in this week, to use elsewhere. Never more than there were. */
+  tipsReleasedCents: number;
+  /** Tips the charges have used, after the base ran out. */
+  tipsSpentCents: number;
+  /** Tips still in the tab. Never below zero. */
+  tipsLeftCents: number;
+  /** Unspent tips that go on to next week. Zero when leftover goes back. */
+  tipsCarriedOutCents: number;
+  /** Logged for this tab but not arrived yet. Shown only: in no sum anywhere. Set on the week holding today. */
+  tipsExpectedCents: number;
+  /** The entries behind the two numbers above. */
+  tips: TabTip[];
+  /** This week's releases, oldest first. Deleting one undoes it. */
+  releases: TipRelease[];
 }
+
+export interface TabTip { entry: TipEntry; landed: boolean; /** The day it arrived, or is taken to arrive. */ date: ISODate }
 
 /** A running tab is a weekly bill with the switch on. */
 export const isTab = (ob: Obligation): boolean => !!ob.tabFrom && ob.schedule.type === 'weekly' && ob.status === 'active';
@@ -93,6 +118,34 @@ const toCharge = (row: Transaction, account: Account | undefined): TabCharge => 
   ...(row.description ? { description: row.description } : {}),
 });
 
+export interface TipLanding { landed: boolean; date: ISODate }
+
+/**
+ * Whether the money for a tip entry has arrived, and on which day.
+ * Linked to a paycheck: when that payday is in as landed (a matched deposit,
+ * or an actual entered by hand), on the day it landed. Not linked, or linked
+ * to a paycheck that is gone: when its date is on or before the day the
+ * balance was read, on its own date. Until then it is only expected.
+ */
+export function tipLanding(data: AppData, tip: TipEntry, matched: Links = links(data)): TipLanding {
+  const stream = tip.payStreamId && tip.payDate ? data.streams.find((s) => s.id === tip.payStreamId) : undefined;
+  if (stream && tip.payDate) {
+    const pay = payOccurrences(stream, data.payOverrides, addDays(tip.payDate, -60), addDays(tip.payDate, 60), matched)
+      .find((p) => p.datedDate === tip.payDate);
+    return { landed: pay?.status === 'landed', date: pay?.landDate ?? tip.payDate };
+  }
+  const asOf = data.accounts[0]?.balanceAsOf.slice(0, 10);
+  return { landed: !!asOf && tip.workDate <= asOf, date: tip.workDate };
+}
+
+/** The tip entries that go into one tab, each with whether it has arrived, by day. */
+export function tabTips(data: AppData, ob: Obligation, matched: Links = links(data)): TabTip[] {
+  return data.tips
+    .filter((t) => t.tabId === ob.id && t.cents > 0)
+    .map((entry) => ({ entry, ...tipLanding(data, entry, matched) }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.entry.id.localeCompare(b.entry.id));
+}
+
 /**
  * Every tab week of one bill, from its first tab week through the week
  * holding upTo, by week start. A week settled by hand (paid, skipped, paid
@@ -103,12 +156,27 @@ const toCharge = (row: Transaction, account: Account | undefined): TabCharge => 
  * has ended, what is left is added to the next week; going over is taken off
  * the next week as soon as it happens. An overspend bigger than a week's
  * amount keeps coming off the weeks after it until it is paid down.
+ *
+ * Tips put into the tab add to the week they arrived in, on top of the
+ * week's own money, less anything released. Charges use the week's own money
+ * first and tips after that; going past both is an overspend, as before.
+ * Unspent tips roll on with the rest when leftover rolls over, and go back to
+ * the account with the rest when it does not. Tips that arrived before the
+ * first tab week, or in a week settled by hand, wait for the next tab week.
+ * Tips that have not arrived are in no number here except tipsExpectedCents.
  */
 export function tabWeeks(
   data: AppData, ob: Obligation, today: ISODate, upTo: ISODate, matched: Map<string, Link> = links(data).bills,
 ): Map<ISODate, TabWeek> {
   const out = new Map<ISODate, TabWeek>();
   if (!isTab(ob)) return out;
+  const allTips = data.tips.some((t) => t.tabId === ob.id) ? tabTips(data, ob) : [];
+  const landedTips = allTips.filter((t) => t.landed);
+  const expectedTips = allTips.filter((t) => !t.landed);
+  const allReleases = data.tipReleases.filter((r) => r.tabId === ob.id).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  let tipAt = 0;
+  let releaseAt = 0;
+  let tipCarry = 0;
   const stored = new Map(data.occurrenceOverrides.filter((o) => o.obligationId === ob.id).map((o) => [o.dueDate, o]));
   const account = data.accounts[0];
   let carry = 0;
@@ -118,20 +186,41 @@ export function tabWeeks(
     const end = addDays(start, 6);
     const link = matched.get(linkKey(ob.id, start));
     const baseCents = o?.amountCents ?? amountOn(ob, start).amountCents;
-    const allowanceCents = Math.max(0, baseCents + carry);
-    const spentCents = link?.cents ?? 0;
-    const leftCents = Math.max(0, allowanceCents - spentCents);
-    const overCents = Math.max(0, spentCents - allowanceCents);
     const ended = today > end;
-    // what the week is up or down by, with all of an earlier overspend still in it
-    const netCents = baseCents + carry - spentCents;
+    // tips and releases dated up to this week's last day that no earlier tab week took
+    const tips: TabTip[] = [];
+    while (tipAt < landedTips.length && landedTips[tipAt].date <= end) tips.push(landedTips[tipAt++]);
+    const releases: TipRelease[] = [];
+    while (releaseAt < allReleases.length && allReleases[releaseAt].date <= end) releases.push(allReleases[releaseAt++]);
+    const tipsLandedCents = tips.reduce((s, t) => s + t.entry.cents, 0);
+    const tipsReleasedCents = Math.min(tipCarry + tipsLandedCents, releases.reduce((s, r) => s + r.cents, 0));
+    const tipPool = tipCarry + tipsLandedCents - tipsReleasedCents;
+    const baseAllowanceCents = Math.max(0, baseCents + carry);
+    const allowanceCents = baseAllowanceCents + tipPool;
+    const spentCents = link?.cents ?? 0;
+    // the week's own money goes first, then tips
+    const tipsSpentCents = Math.min(tipPool, Math.max(0, spentCents - baseAllowanceCents));
+    const tipsLeftCents = tipPool - tipsSpentCents;
+    const baseLeftCents = Math.max(0, baseAllowanceCents - spentCents);
+    const leftCents = baseLeftCents + tipsLeftCents;
+    const overCents = Math.max(0, spentCents - allowanceCents);
+    // what the week's own money is up or down by, with all of an earlier overspend still in it
+    const netCents = baseCents + carry - (spentCents - tipsSpentCents);
     const carriedOutCents = !ob.tabRollover ? 0 : ended || netCents < 0 ? netCents : 0;
+    const tipsCarriedOutCents = ob.tabRollover && ended ? tipsLeftCents : 0;
+    const current = today >= start && today <= end;
     out.set(start, {
       obligationId: ob.id, start, end, baseCents, carriedInCents: carry, allowanceCents, spentCents, leftCents, overCents,
       carriedOutCents, ended,
       charges: (link?.rows ?? []).map((row) => toCharge(row, account)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)),
+      baseAllowanceCents, baseLeftCents, tipsCarriedInCents: tipCarry, tipsLandedCents, tipsReleasedCents, tipsSpentCents, tipsLeftCents,
+      tipsCarriedOutCents,
+      tipsExpectedCents: current ? expectedTips.reduce((s, t) => s + t.entry.cents, 0) : 0,
+      tips: current ? [...tips, ...expectedTips] : tips,
+      releases,
     });
     carry = carriedOutCents;
+    tipCarry = tipsCarriedOutCents;
   }
   return out;
 }
@@ -163,6 +252,25 @@ export function carriedLine(tab: TabWeek): string {
     : `${fmt(tab.baseCents)} less ${fmt(-tab.carriedInCents)} over from before`;
 }
 
+/**
+ * "$30.00 base left, $12.00 tips left", with "$5.00 released" and
+ * "$8.00 expected" after it when there are any. Empty when the tab has no tips.
+ */
+export function tipsLine(tab: TabWeek): string {
+  if (tab.tipsCarriedInCents + tab.tipsLandedCents + tab.tipsExpectedCents === 0) return '';
+  return [
+    `${fmt(tab.baseLeftCents)} base left`,
+    `${fmt(tab.tipsLeftCents)} tips left`,
+    ...(tab.tipsReleasedCents > 0 ? [`${fmt(tab.tipsReleasedCents)} released`] : []),
+  ].join(', ');
+}
+
+/** What the tips added to the week: "+ $12.00 tips". Empty when nothing did. */
+export const tipsAdded = (tab: TabWeek): string => {
+  const cents = tab.tipsCarriedInCents + tab.tipsLandedCents - tab.tipsReleasedCents;
+  return cents > 0 ? `+ ${fmt(cents)} tips` : '';
+};
+
 export interface TabOver { obligationId: string; name: string; weekStart: ISODate; overCents: number }
 
 /** Tabs in the forecast that are over in the week holding today. Gone once that week ends. */
@@ -192,8 +300,10 @@ export function pendingCharges(data: AppData, today: ISODate): { obligationId: s
 
 /**
  * The tab period a date falls in: start and end, allowance, carried in,
- * spent, left, over, carried out, and the charges (each one's id is its
- * transaction). The same thing as tabWeekOn, under the name the screens use.
+ * spent, left, over, carried out, the charges (each one's id is its
+ * transaction), and the tips: base allowance, base left, tips landed,
+ * expected, released, left, carried in and out. The same thing as tabWeekOn,
+ * under the name the screens use. Every screen's tab numbers come from here.
  */
 export const tabPeriod = (data: AppData, obligationId: string, date: ISODate, today: ISODate = date): TabWeek | undefined =>
   tabWeekOn(data, obligationId, date, today);
