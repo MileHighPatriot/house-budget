@@ -179,6 +179,8 @@ What it does:
 
 The database columns for this are in `supabase/sql/0003_bill_plans.sql`.
 
+Running tabs (a weekly bill spent a little at a time, with charges logged against the week) need two columns on the bills table: `supabase/sql/0007_running_tab.sql`. Each charge is an ordinary entry linked to its week, so there is no new table.
+
 A late fee accepted for one due date (so that month stops warning) needs one column: `supabase/sql/0006_fee_accepted.sql`.
 
 The tips log (tips per shift, added up by pay week, never counted as income) needs its own table: `supabase/sql/0005_tips_log.sql`. Run it once in the SQL editor before using a build that has the log.

@@ -13,6 +13,7 @@ import { safeToSpend } from '../lib/safeToSpend';
 import { splitDismissed, warnings } from '../lib/warnings';
 import { PayoffLine } from '../ui/PayoffCard';
 import { LateLine } from '../ui/LateCard';
+import { TabAlerts } from '../ui/TabSheet';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { LastSynced } from '../ui/SyncCards';
 import { balanceSpec, confirmSpec, nextPaydays } from '../ui/forms';
@@ -157,7 +158,7 @@ export function Home() {
   const days = forecast(data, today);
   const low = days.reduce((a, b) => (b.balanceCents < a.balanceCents ? b : a));
   const end = days[days.length - 1];
-  const bills = occurrences(data, addDays(today, -800), addDays(today, 60))
+  const bills = occurrences(data, addDays(today, -800), addDays(today, 60), today)
     .filter((o) => o.included && o.status === 'unpaid')
     .sort((a, b) => showDate(a).localeCompare(showDate(b)))
     .slice(0, 5);
@@ -189,6 +190,7 @@ export function Home() {
 
         <ShortfallCard />
         <LateLine />
+        <TabAlerts />
         <PayoffLine />
         <WarningsCard />
 

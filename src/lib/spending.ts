@@ -56,6 +56,7 @@ class Groups {
  * - A bill still to pay counts on the day it will be paid (each payment of a plan on its own day).
  * - A paid bill counts what was paid, on the day it was paid. Bank rows matched to a bill count
  *   under the bill's category on their own dates, and not again as entries.
+ * - A running tab counts each charge on its own day, and what is left of an open week on the due day.
  * - Entered and imported spending counts under its own category. Transfers do not count.
  * - With everyday spending switched on, the allowance for the days after today is its own group.
  * Bills left out of the forecast, open items, and skipped or paid-elsewhere due dates do not count.
@@ -68,16 +69,17 @@ export function monthSpending(data: AppData, month: string, today: ISODate): Spe
   const rows = new Map(data.transactions.map((t) => [t.id, t]));
   const matchedToBill = new Set(data.matches.filter((m) => m.target.type === 'bill').map((m) => m.rowId));
 
-  for (const occ of occurrences(data, addDays(from, -800), addDays(to, 400))) {
+  for (const occ of occurrences(data, addDays(from, -800), addDays(to, 400), today)) {
     if (!occ.included) continue;
     const cat = occ.obligation.categoryId;
     for (const id of occ.matchedRowIds) {
       const row = rows.get(id);
-      if (row && inMonth(row.date)) groups.add(cat, { label: occ.name, cents: Math.abs(row.amountCents), date: row.date, kind: 'paid', note: 'from the bank' });
+      if (row && inMonth(row.date)) groups.add(cat, { label: occ.name, cents: Math.abs(row.amountCents), date: row.date, kind: 'paid', note: row.source === 'import' ? 'from the bank' : 'logged on the tab' });
     }
     if (occ.status === 'paid' && occ.matchedRowIds.length === 0) {
       const day = occ.paidDate ?? occ.dueDate;
-      if (inMonth(day)) groups.add(cat, { label: occ.name, cents: occ.paidCents ?? occ.amountCents, date: day, kind: 'paid' });
+      // a tab week that ended with nothing spent has nothing to count
+      if (inMonth(day) && (occ.paidCents ?? occ.amountCents) > 0) groups.add(cat, { label: occ.name, cents: occ.paidCents ?? occ.amountCents, date: day, kind: 'paid' });
     }
     if (occ.status !== 'unpaid') continue;
     for (const p of occ.payments) {

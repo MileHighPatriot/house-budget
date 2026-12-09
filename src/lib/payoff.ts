@@ -88,7 +88,7 @@ export function payoff(data: AppData, goal: Goal, today: ISODate): Payoff {
   const at = (date: ISODate, label: string, source: PayoffSource, more: Partial<PayoffDate> = {}): PayoffDate =>
     ({ date, label, source, daysLeft: diffDays(date, today), ...more });
 
-  const extensions: PayoffExtension[] = occurrences(data, addDays(today, -800), addDays(today, 800))
+  const extensions: PayoffExtension[] = occurrences(data, addDays(today, -800), addDays(today, 800), today)
     .filter((o) => ids.has(o.obligationId) && o.status !== 'skipped')
     .map((o) => {
       const paid = o.status === 'paid' || o.status === 'paid-elsewhere';

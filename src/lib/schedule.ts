@@ -1,7 +1,8 @@
 // Turns income streams and bills into dated occurrences. Only differences from
 // the generated default are stored (the overrides).
 
-import { addDays, clampedDate, diffDays, fmtDay, fmtFull, parts, weekday } from './dates';
+import { addDays, clampedDate, diffDays, fmtDay, fmtFull, parts, today as todayNow, weekday } from './dates';
+import { isTab, tabWeeks, type TabWeek } from './tabs';
 import type {
   AmountStatus, AppData, IncomeStream, ISODate, Obligation, OccurrenceOverride,
   OccurrenceStatus, Owner, PayOverride, PayStatus, PlanKind, PlanPart, Schedule, Transaction,
@@ -271,6 +272,12 @@ export interface Occurrence extends Amount {
   storedOnly: boolean;
   /** A copy of the bill on a day that is not one of its regular due dates. */
   extra: boolean;
+  /**
+   * Set when this week of the bill is a running tab. The amount is then the
+   * week's allowance, the matched rows are the charges, and what remains is
+   * what is left to spend. An ended week counts as paid: nothing more comes out.
+   */
+  tab?: TabWeek;
 }
 
 export interface Payment {
@@ -330,16 +337,20 @@ function planPayments(parts: PlanPart[], paidCents: number, remainingCents: numb
   return { states, payments: remainingCents > 0 ? payments.filter((p) => p.cents > 0) : [] };
 }
 
-function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link, storedOnly = false, asOf?: ISODate): Occurrence {
+function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link, storedOnly = false, asOf?: ISODate, tab?: TabWeek): Occurrence {
   const base = amountOn(ob, dueDate);
   const lateDate = lateDateFor(ob, dueDate);
-  const amountCents = o?.amountCents ?? base.amountCents;
+  // A running tab's amount is the week's allowance: its own amount plus anything carried.
+  const amountCents = tab ? tab.allowanceCents : (o?.amountCents ?? base.amountCents);
   // Repeating spending that went by untouched before the balance was read is in that balance already: it is not owed.
-  const lapsed = ob.kind === 'expense' && !o && !link && asOf !== undefined && dueDate < asOf;
+  const lapsed = !tab && ob.kind === 'expense' && !o && !link && asOf !== undefined && dueDate < asOf;
   const storedStatus = o?.status ?? (lapsed ? 'skipped' : 'unpaid');
   // Matched rows pay the bill: fully when they reach the amount (within tolerance), partly otherwise.
   const matched = link?.cents ?? 0;
-  const covered = !!link && matched >= amountCents - billTolerance(ob, amountCents);
+  // A tab week is settled when it has ended, or when the charges have used up the allowance.
+  const covered = tab
+    ? tab.ended || (matched > 0 && tab.leftCents === 0)
+    : !!link && matched >= amountCents - billTolerance(ob, amountCents);
   // A payment plan also counts the payments ticked by hand. Never both: the larger of the two.
   const ticked = (o?.planParts ?? []).filter((p) => p.paid).reduce((sum, p) => sum + p.amountCents, 0);
   const paidSoFar = Math.max(matched, o?.planKind === 'plan' ? ticked : 0);
@@ -370,7 +381,7 @@ function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverrid
     amountUnknown: o ? (o.amountUnknown ?? (o.amountCents === undefined && base.amountUnknown)) : base.amountUnknown,
     confirmNote: o?.confirmNote ?? base.confirmNote,
     paidCents: covered ? matched : o?.paidCents,
-    paidDate: covered ? link!.lastDate : o?.paidDate,
+    paidDate: covered ? (link?.lastDate ?? tab?.end) : o?.paidDate,
     matchedRowIds: link?.rows.map((r) => r.id) ?? [],
     matchedCents: matched,
     ...(partly ? { partlyPaidCents: paidSoFar } : {}),
@@ -384,14 +395,16 @@ function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverrid
     obligation: ob,
     storedOnly,
     extra: storedOnly && dueDates(ob.schedule, dueDate, dueDate).length === 0,
+    ...(tab ? { tab } : {}),
   };
 }
 
 /**
  * Due dates in [from, to] for every active bill. Generated from each bill's
  * start date on; earlier ones exist only if stored (the open items).
+ * Today matters only to running tabs: a tab week that has ended owes nothing more.
  */
-export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurrence[] {
+export function occurrences(data: AppData, from: ISODate, to: ISODate, todayDate: ISODate = todayNow()): Occurrence[] {
   const out: Occurrence[] = [];
   const matched = links(data).bills;
   const linkOf = (ob: Obligation, due: ISODate) => matched.get(linkKey(ob.id, due));
@@ -402,9 +415,10 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurren
     const byDue = new Map(mine.map((o) => [o.dueDate, o]));
     const seen = new Set<ISODate>();
     const start = ob.startDate > from ? ob.startDate : from;
+    const tabs = isTab(ob) ? tabWeeks(data, ob, todayDate, to, matched) : undefined;
     for (const due of dueDates(ob.schedule, start, to)) {
       seen.add(due);
-      out.push(buildOccurrence(ob, due, byDue.get(due), linkOf(ob, due), false, asOf));
+      out.push(buildOccurrence(ob, due, byDue.get(due), linkOf(ob, due), false, asOf, tabs?.get(due)));
     }
     for (const o of mine) {
       if (!seen.has(o.dueDate) && o.dueDate >= from && o.dueDate <= to) out.push(buildOccurrence(ob, o.dueDate, o, linkOf(ob, o.dueDate), true));
@@ -415,7 +429,7 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate): Occurren
 
 /** The earliest due date of a bill that is still to be settled (unpaid, or an open item), looking a year ahead. */
 export function nextOpenDue(data: AppData, obligationId: string, todayDate: ISODate): Occurrence | undefined {
-  return occurrences(data, addDays(todayDate, -800), addDays(todayDate, 400))
+  return occurrences(data, addDays(todayDate, -800), addDays(todayDate, 400), todayDate)
     .find((o) => o.obligationId === obligationId && (o.status === 'unpaid' || o.status === 'open'));
 }
 
@@ -487,7 +501,8 @@ export function isLateWithFee(occ: Occurrence, todayDate: ISODate): boolean {
 export function flagsFor(occ: Occurrence, todayDate: ISODate): Flags {
   const unpaid = occ.status === 'unpaid';
   // with a plan, "overdue" means the planned day has passed, not the due date
-  const overdue = unpaid && occ.payDate < todayDate;
+  // a running tab is spent through its week: it is never overdue
+  const overdue = unpaid && !occ.tab && occ.payDate < todayDate;
   const flags: Flags = {
     overdue,
     estimate: occ.amountStatus === 'estimate',

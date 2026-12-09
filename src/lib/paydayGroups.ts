@@ -69,7 +69,7 @@ export function paydayGroups(data: AppData, today: ISODate): PaydayGroup[] {
     }),
   ];
 
-  for (const occ of occurrences(data, addDays(asOf, -800), addDays(end, 62))) {
+  for (const occ of occurrences(data, addDays(asOf, -800), addDays(end, 62), today)) {
     if (!countsInForecast(occ)) continue;
     for (const p of occ.payments) {
       if (p.date > end) continue;

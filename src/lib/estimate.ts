@@ -4,6 +4,7 @@
 // until the draft is applied; applying it uses the same edits as "Change when
 // I pay", so the worksheet and the result cannot differ.
 
+import { pendingCharges } from './tabs';
 import { clearPlan, setPayDate, setPaymentPlan } from './actions';
 import { addDays, diffDays, fmtDay, maxDate, weekday } from './dates';
 import { asOfDate, horizonEnd } from './forecast';
@@ -79,7 +80,7 @@ export interface Placeable {
 export function placeable(data: AppData, draft: Draft, today: ISODate): Placeable[] {
   const end = horizonEnd(data, today);
   const out: Placeable[] = [];
-  for (const occ of occurrences(data, addDays(asOfDate(data), -800), addDays(end, 62))) {
+  for (const occ of occurrences(data, addDays(asOfDate(data), -800), addDays(end, 62), today)) {
     if (!countsInForecast(occ) || occ.remainingCents <= 0) continue;
     if (occ.dueDate > end && !occ.payments.some((p) => p.date <= end)) continue;
     const key = moveKey(occ.obligationId, occ.dueDate);
@@ -211,7 +212,8 @@ export function estimateWeeks(data: AppData, draft: Draft, today: ISODate, count
     }
   }
 
-  let carry = data.accounts[0].balanceCents;
+  // tab charges logged since the balance was read have already left the account
+  let carry = data.accounts[0].balanceCents - pendingCharges(data, today).reduce((s, p) => s + p.charge.cents, 0);
   for (const [i, week] of weeks.entries()) {
     if (includeEveryday) {
       // week 1 also takes the days between the balance and its first day
@@ -348,7 +350,7 @@ export function draftChanges(data: AppData, draft: Draft, today: ISODate): { cha
     const bill = live.get(key);
     if (!bill) { stale.push(key); continue; }
     const [obligationId, dueDate] = splitKey(key);
-    const after = occurrences(applied, dueDate, dueDate).find((o) => o.obligationId === obligationId);
+    const after = occurrences(applied, dueDate, dueDate, today).find((o) => o.obligationId === obligationId);
     if (!after) { stale.push(key); continue; }
     const before = bill.occ;
     const unchanged = before.payments.length === after.payments.length &&

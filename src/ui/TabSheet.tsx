@@ -1,0 +1,160 @@
+import { fmtDay, fmtWeekday, isDate } from '../lib/dates';
+import { fmt, toInput } from '../lib/money';
+import { occurrences, type Occurrence } from '../lib/schedule';
+import { addCharge, editCharge, removeCharge } from '../lib/tabCharges';
+import { carriedLine, tabLine, tabsOver, tabWeek, type TabCharge, type TabWeek } from '../lib/tabs';
+import type { ISODate, Obligation } from '../lib/types';
+import { useApp, type Ctx } from './ctx';
+import { money, str, type FormSpec } from './Form';
+import { billSpec, occurrenceSpec } from './forms';
+
+export const CASH_NOTE = 'Cash purchases are not logged for you. Add those here.';
+
+/** Add a charge to a tab, or change one typed in earlier. */
+export function chargeSpec(ctx: Ctx, ob: Obligation, week: TabWeek, charge?: TabCharge): FormSpec {
+  // an ended week takes late entries on its own days
+  const day = charge?.date ?? (ctx.today > week.end ? week.end : ctx.today < week.start ? week.start : ctx.today);
+  return {
+    title: charge ? `Edit ${ob.name} charge` : `Add a ${ob.name} charge`,
+    note: `${tabLine(week)}. Week of ${fmtDay(week.start)} to ${fmtDay(week.end)}.`,
+    fields: [
+      { key: 'amount', label: 'Amount', type: 'money' },
+      { key: 'date', label: 'Day', type: 'date' },
+      { key: 'note', label: 'Note', type: 'text', optional: true },
+    ],
+    values: { amount: charge ? toInput(charge.cents) : '', date: day, note: charge && charge.note !== ob.name ? charge.note : '' },
+    submitLabel: charge ? 'Save' : 'Add charge',
+    onSubmit: (v) => {
+      const date = str(v.date);
+      if (!isDate(date)) return 'Day: pick a date.';
+      const input = { date, cents: Math.abs(money(v.amount)), note: str(v.note) };
+      const next = charge ? editCharge(ctx.data, charge.id, input, ctx.today) : addCharge(ctx.data, ob.id, input, ctx.today);
+      if (typeof next === 'string') return next;
+      ctx.update((d) => {
+        const again = charge ? editCharge(d, charge.id, input, ctx.today) : addCharge(d, ob.id, input, ctx.today);
+        return typeof again === 'string' ? d : again;
+      });
+      ctx.toast(charge ? 'Charge saved' : `${fmt(input.cents)} logged on ${ob.name}`);
+    },
+    actions: charge
+      ? [{ label: 'Delete', danger: true, run: () => { ctx.update((d) => removeCharge(d, charge.id)); ctx.toast('Charge deleted'); } }]
+      : [],
+  };
+}
+
+/** One week of a running tab: what is spent and left, every charge, and adding one. */
+function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart: ISODate }) {
+  const ctx = useApp();
+  const { data, today } = ctx;
+  const ob = data.obligations.find((o) => o.id === obligationId);
+  const week = tabWeek(data, obligationId, weekStart, today);
+  if (!ob || !week) return <p className="note">This week is no longer a running tab.</p>;
+  const carried = carriedLine(week);
+  const occ = occurrences(data, weekStart, weekStart, today).find((o) => o.obligationId === obligationId);
+  const words = (ob.matchWords ?? []).filter((w) => w.trim() !== '');
+  return (
+    <div data-testid="tab-sheet" data-spent={week.spentCents} data-left={week.leftCents} data-over={week.overCents} data-allowance={week.allowanceCents}>
+      <p className="note">
+        <strong>{ob.name}</strong>, {fmtDay(week.start)} to {fmtDay(week.end)}
+        <br />
+        <span className={week.overCents > 0 ? 'neg strong' : 'strong'} data-testid="tab-line">{tabLine(week)}</span>
+        {carried && <><br /><span data-testid="tab-carried">{carried}</span></>}
+      </p>
+      <button type="button" className="btn primary block" data-testid="add-charge" onClick={() => ctx.openForm(chargeSpec(ctx, ob, week))}>
+        Add a charge
+      </button>
+      <ul className="list" data-testid="tab-charges" style={{ marginTop: 10 }}>
+        {week.charges.map((c) => (
+          <li key={c.id} className="row between" data-charge={c.id} data-cents={c.cents} data-bank={c.fromBank ? 'yes' : 'no'}>
+            <div className="grow">
+              <div className="item-name">{fmtWeekday(c.date)}</div>
+              <div className="sub">{c.note && c.note !== ob.name ? c.note : c.fromBank ? 'Card purchase' : 'Typed in'}</div>
+              {c.fromBank && <div className="badges"><span className="badge badge-paid">from bank</span></div>}
+            </div>
+            <span className="amount">{fmt(c.cents)}</span>
+            {c.fromBank ? (
+              <button
+                type="button" className="btn ghost" aria-label={`Undo ${fmt(c.cents)} on ${fmtDay(c.date)}`}
+                onClick={() => { ctx.update((d) => removeCharge(d, c.id)); ctx.toast('Taken off the tab. The bank row is still in your entries.'); }}
+              >
+                Undo
+              </button>
+            ) : (
+              <button type="button" className="btn ghost" aria-label={`Edit ${fmt(c.cents)} on ${fmtDay(c.date)}`} onClick={() => ctx.openForm(chargeSpec(ctx, ob, week, c))}>
+                Edit
+              </button>
+            )}
+          </li>
+        ))}
+        {week.charges.length === 0 && <li className="sub">No charges logged this week.</li>}
+      </ul>
+      <p className="caption" data-testid="tab-help">
+        {words.length > 0
+          ? `Card purchases with ${words.map((w) => `"${w}"`).join(' or ')} in the bank description are logged when you import a bank file. `
+          : 'To log card purchases from a bank file, add the store name under "Auto-log purchases from" on the bill. '}
+        {CASH_NOTE}{' '}
+        {ob.tabRollover
+          ? 'What is left when the week ends is added to next week. Going over is taken off next week.'
+          : 'What is left when the week ends stays in the account.'}
+      </p>
+      <div className="btns" style={{ marginTop: 10 }}>
+        {occ && <button type="button" className="btn" onClick={() => ctx.openForm(occurrenceSpec(ctx, occ))}>Change this week</button>}
+        <button type="button" className="btn" onClick={() => ctx.openForm(billSpec(ctx, ob))}>Edit the bill itself</button>
+      </div>
+    </div>
+  );
+}
+
+export const openTab = (ctx: Ctx, obligationId: string, weekStart: ISODate) =>
+  ctx.openSheet('Running tab', () => <TabSheet obligationId={obligationId} weekStart={weekStart} />);
+
+/** One week of a running tab on a list of bills: tap + to log a charge, the rest opens the week. */
+export function TabRow({ occ }: { occ: Occurrence }) {
+  const ctx = useApp();
+  const week = occ.tab!;
+  const open = () => openTab(ctx, occ.obligationId, occ.dueDate);
+  const carried = carriedLine(week);
+  const over = week.overCents > 0;
+  return (
+    <li
+      className="row" data-bill={occ.name} data-due={occ.dueDate} data-status={occ.status} data-tab={week.ended ? 'ended' : 'open'}
+      data-spent={week.spentCents} data-left={week.leftCents} data-over={week.overCents} data-allowance={week.allowanceCents}
+    >
+      <button
+        type="button" className="check" aria-label={`${occ.name}, week of ${fmtDay(week.start)}: add a charge`}
+        onClick={() => ctx.openForm(chargeSpec(ctx, occ.obligation, week))}
+      >
+        <span>+</span>
+      </button>
+      <div className={`grow${occ.included ? '' : ' dim'}`} onClick={open} style={{ cursor: 'pointer' }}>
+        <div className="item-name">{occ.name}</div>
+        <div className="sub">
+          {fmtDay(week.start)} to {fmtDay(week.end)}{occ.included ? '' : ' · not in forecast'}
+        </div>
+        <div className={`sub${over ? ' neg strong' : ''}`} data-testid="tab-row-line">{tabLine(week)}</div>
+        {carried && <div className="sub">{carried}</div>}
+      </div>
+      <div className={`amount${over ? ' neg' : ''}`}>{over ? `${fmt(week.overCents)} over` : fmt(week.ended ? week.spentCents : week.leftCents)}</div>
+      <button type="button" className="more" aria-label={`More for ${occ.name}, week of ${fmtDay(week.start)}`} onClick={open}>
+        ⋯
+      </button>
+    </li>
+  );
+}
+
+/** One line on Home for each tab that is over this week. It goes when the week ends. */
+export function TabAlerts() {
+  const ctx = useApp();
+  const over = tabsOver(ctx.data, ctx.today);
+  if (over.length === 0) return null;
+  return (
+    <section className="card tight alert" data-testid="tab-alerts" data-count={over.length}>
+      {over.map((t) => (
+        <div key={t.obligationId} className="row between" data-tab-over={t.name} data-cents={t.overCents}>
+          <div className="grow strong">{t.name} is {fmt(t.overCents)} over this week</div>
+          <button type="button" className="btn ghost" onClick={() => openTab(ctx, t.obligationId, t.weekStart)}>See it</button>
+        </div>
+      ))}
+    </section>
+  );
+}

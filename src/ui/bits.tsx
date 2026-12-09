@@ -9,6 +9,7 @@ import { useApp } from './ctx';
 import { planLine } from '../lib/plan';
 import { occurrenceSpec } from './forms';
 import { openTargetMatch } from './MatchSheets';
+import { TabRow } from './TabSheet';
 
 export const Estimate = () => <span className="badge badge-estimate">estimate</span>;
 export const Confirm = () => <span className="badge badge-confirm">confirm</span>;
@@ -75,8 +76,13 @@ export function OccurrenceBadges({ occ }: { occ: Occurrence }) {
 export const amountText = (occ: Occurrence): string =>
   occ.amountUnknown ? 'enter amount' : fmt(occ.status === 'paid' ? (occ.paidCents ?? occ.amountCents) : occ.amountCents);
 
-/** One due date: tap the circle to mark paid, hold or use the menu for the rest. */
+/** One due date on a list. A week of a running tab has its own row: charges are logged against it. */
 export function BillRow({ occ, showNote = false }: { occ: Occurrence; showNote?: boolean }) {
+  return occ.tab ? <TabRow occ={occ} /> : <PlainBillRow occ={occ} showNote={showNote} />;
+}
+
+/** One due date: tap the circle to mark paid, hold or use the menu for the rest. */
+function PlainBillRow({ occ, showNote = false }: { occ: Occurrence; showNote?: boolean }) {
   const ctx = useApp();
   const menu = () => ctx.openForm(occurrenceSpec(ctx, occ));
   const press = useLongPress(menu);

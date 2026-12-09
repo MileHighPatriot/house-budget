@@ -111,7 +111,7 @@ function Timeline({ list }: { list: Occurrence[] }) {
   const groups = new Map<string, Occurrence[]>();
   for (const o of list) {
     // a bill with a plan is listed under the day it will be paid
-    const key = o.status === 'unpaid' && showDate(o) < today ? 'overdue' : payWeekStart(showDate(o));
+    const key = o.status === 'unpaid' && !o.tab && showDate(o) < today ? 'overdue' : payWeekStart(showDate(o));
     groups.set(key, [...(groups.get(key) ?? []), o]);
   }
   const keys = [...groups.keys()].sort((a, b) => (a === 'overdue' ? -1 : b === 'overdue' ? 1 : a.localeCompare(b)));
@@ -122,7 +122,8 @@ function Timeline({ list }: { list: Occurrence[] }) {
     <div data-testid="timeline">
       {keys.map((key) => {
         const rows = [...groups.get(key)!].sort((a, b) => showDate(a).localeCompare(showDate(b)));
-        const unpaid = rows.filter((o) => o.status === 'unpaid' && o.included).reduce((s, o) => s + o.amountCents, 0);
+        // a running tab counts what is left to spend, not the whole week
+        const unpaid = rows.filter((o) => o.status === 'unpaid' && o.included).reduce((s, o) => s + (o.tab ? o.remainingCents : o.amountCents), 0);
         const title =
           key === 'overdue' ? 'Overdue' : `${key === thisWeek ? 'This week' : `Week of ${fmtDay(key)}`} · ${fmtDay(key)} to ${fmtDay(addDays(key, 6))}`;
         return (
@@ -197,7 +198,7 @@ function Month({ list }: { list: Occurrence[] }) {
       </div>
       <p className="caption">
         Month total still unpaid:{' '}
-        {fmt(list.filter((o) => o.dueDate >= monthStart(month) && o.dueDate <= monthEnd(month) && o.status === 'unpaid' && o.included).reduce((s, o) => s + o.amountCents, 0))}
+        {fmt(list.filter((o) => o.dueDate >= monthStart(month) && o.dueDate <= monthEnd(month) && o.status === 'unpaid' && o.included).reduce((s, o) => s + (o.tab ? o.remainingCents : o.amountCents), 0))}
       </p>
     </div>
   );
@@ -209,7 +210,7 @@ export function Due() {
   const [mode, setMode] = useState<'timeline' | 'month' | 'payday'>('timeline');
   const [filter, setFilter] = useState<Filter>('all');
 
-  const all = occurrences(data, addDays(today, -800), addDays(horizonEnd(data, today), 300));
+  const all = occurrences(data, addDays(today, -800), addDays(horizonEnd(data, today), 300), today);
   const open = all.filter((o) => o.status === 'open');
   const pending = data.obligations.filter((o) => o.status === 'active' && !o.includeInForecast && o.review === 'pending');
   const leftOut = data.obligations.filter((o) => o.status === 'active' && !o.includeInForecast && o.review === 'done');
@@ -223,7 +224,8 @@ export function Due() {
   // Bills in the forecast, plus one-time items even while they are left out.
   const shown = all.filter((o) => o.status !== 'open' && (o.included || o.obligation.schedule.type === 'once') && matches(o));
   const end = horizonEnd(data, today);
-  const timeline = shown.filter((o) => showDate(o) <= end && (showDate(o) >= payWeekStart(today) || o.status === 'unpaid'));
+  // a tab week stays listed until its last day has passed, whatever day of the week it starts on
+  const timeline = shown.filter((o) => showDate(o) <= end && (showDate(o) >= payWeekStart(today) || o.status === 'unpaid' || (!!o.tab && !o.tab.ended)));
 
   return (
     <div className="grid two">

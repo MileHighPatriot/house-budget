@@ -50,7 +50,7 @@ export function lateView(data: AppData, today: ISODate): LateView {
   const end = horizonEnd(data, today);
   const rows: LateRow[] = [];
   const none = new Map<string, { obligationId: string; name: string; dueDate: ISODate }>();
-  for (const occ of occurrences(data, addDays(today, -800), addDays(end, 62))) {
+  for (const occ of occurrences(data, addDays(today, -800), addDays(end, 62), today)) {
     if (!countsInForecast(occ) || (occ.dueDate > end && occ.payDate > end)) continue;
     if (!occ.lateDate || !occ.obligation.lateAfterDay) {
       if (!none.has(occ.obligationId)) none.set(occ.obligationId, { obligationId: occ.obligationId, name: occ.name, dueDate: occ.dueDate });

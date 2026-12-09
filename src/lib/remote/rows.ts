@@ -65,6 +65,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
       ['review', 'review', 'text'], ['status', 'status', 'text'], ['startDate', 'start_date', 'date'], ['categoryId', 'category_id', 'uuid'],
       ['matchWords', 'match_words', 'list'], ['matchToleranceCents', 'match_tolerance_cents', 'int'], ['matchTolerancePct', 'match_tolerance_pct', 'int'],
       ['matchDaysBefore', 'match_days_before', 'int'], ['matchDaysAfter', 'match_days_after', 'int'], ['notes', 'notes', 'text', ''],
+      ['tabFrom', 'tab_from', 'date'], ['tabRollover', 'tab_rollover', 'bool'],
     ],
     toExtra: (rec) => {
       const s = (rec.schedule ?? {}) as { type?: string; day?: number; days?: number[]; date?: string };

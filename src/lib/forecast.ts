@@ -49,7 +49,15 @@ export function forecast(data: AppData, todayDate: ISODate): ForecastDay[] {
 
   const outsByDay = new Map<ISODate, DayOut[]>();
   // a bill due just past the horizon may be paid early, inside it
-  for (const occ of occurrences(data, addDays(start, -800), addDays(end, 62))) {
+  const push = (day: ISODate, out: DayOut) => outsByDay.set(day, [...(outsByDay.get(day) ?? []), out]);
+  for (const occ of occurrences(data, addDays(start, -800), addDays(end, 62), todayDate)) {
+    // A running tab: charges logged since the balance was read have left the account but are not in that balance yet.
+    for (const charge of occ.included && occ.tab ? occ.tab.charges : []) {
+      if (charge.inBalance || charge.date > end) continue;
+      push(charge.date < start ? start : charge.date, {
+        label: `${occ.name} (spent)`, cents: charge.cents, dueDate: occ.dueDate, obligationId: occ.obligationId, carried: false,
+      });
+    }
     if (!countsInForecast(occ)) continue;
     for (const payment of occ.payments) {
       if (payment.date > end) continue;
@@ -173,7 +181,7 @@ export function monthSummary(data: AppData, month: string, todayDate: ISODate): 
   let billsCents = 0;
   const paidIn = (d: ISODate) => d >= from && d <= to;
   // A bill counts in the month it is paid, so one that is moved, put off or split moves its money with it.
-  for (const occ of occurrences(data, addDays(from, -800), addDays(to, 400))) {
+  for (const occ of occurrences(data, addDays(from, -800), addDays(to, 400), todayDate)) {
     if (!occ.included) continue;
     if (occ.status === 'unpaid') {
       // what is still owed, on the day (or days) it will be paid; matched rows count on their own, below

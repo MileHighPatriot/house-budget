@@ -1,3 +1,4 @@
+import { autoLog, autoLogText } from '../lib/tabCharges';
 import { useMemo, useState } from 'react';
 import {
   addRule, applyRules, buildRows, dateStyle, deleteLayout, duplicateLayout, guessMapping, importRows, isBlockedHeader,
@@ -188,11 +189,16 @@ export function ImportCsv() {
   const save = () => {
     const stamp = nowLocal();
     const batch = `${stamp.replace('T', ' ')}, ${account}`;
-    const { data: next, added } = importRows(ctx.data, rows, account, undefined, batch);
+    const imported = importRows(ctx.data, rows, account, undefined, batch);
+    // purchases at a running tab's stores are logged on the tab as they come in
+    const auto = autoLog(imported.data, ctx.today);
+    const next = auto.data;
+    const added = imported.added;
     const m = cleanMap() as ColumnMap;
     const firstDate = table && m.date ? (table.rows[0]?.[table.headers.indexOf(m.date)] ?? '') : '';
     ctx.update(() => saveMapping(next, bank, m, { headers: table?.mappable ?? [], dateFormat: dateStyle(firstDate), usedOn: stamp.slice(0, 10) }));
     setResult({ added, skipped: rows.length - added });
+    if (auto.logged.length) ctx.toast(autoLogText(auto.logged));
     setStep('done');
   };
 

@@ -128,6 +128,13 @@ export interface Obligation extends Stamped {
   matchTolerancePct?: number;
   matchDaysBefore?: number;
   matchDaysAfter?: number;
+  /**
+   * Spent a little at a time: from the week holding this date on, each week is
+   * a running tab that charges are logged against. Weekly bills only. Missing = off.
+   */
+  tabFrom?: ISODate;
+  /** Running tab: what is left at week end is added to next week, and going over is taken off it. Stored only when true. */
+  tabRollover?: boolean;
   notes: string;
 }
 

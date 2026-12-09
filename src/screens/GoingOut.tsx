@@ -1,3 +1,6 @@
+import { chargeBill } from '../lib/tabCharges';
+import { tabWeekOn } from '../lib/tabs';
+import { chargeSpec } from '../ui/TabSheet';
 import { useState } from 'react';
 import { remove, upsert } from '../lib/actions';
 import { addMonths, fmtDay, fmtMonth, fmtMonthShort, monthEnd, monthKey, monthStart } from '../lib/dates';
@@ -26,6 +29,9 @@ export function TxRow({ tx }: { tx: Transaction }) {
   const cat = ctx.data.categories.find((c) => c.id === tx.categoryId);
   const income = tx.amountCents > 0;
   const match = tx.source === 'import' ? matchOf(ctx.data, tx.id) : undefined;
+  // a charge typed in on a running tab: it is changed on the tab, so its week stays right
+  const tabBill = tx.source === 'import' ? undefined : chargeBill(ctx.data, tx.id);
+  const tabWeekOf = tabBill ? tabWeekOn(ctx.data, tabBill.id, tx.date, ctx.today) : undefined;
   const mayDouble = tx.source === 'import' && !match && !tx.noMatch && suggest(ctx.data, tx).length > 0;
   return (
     <li className="row between wrap" data-tx={tx.id} data-matched={match ? 'yes' : 'no'}>
@@ -34,8 +40,9 @@ export function TxRow({ tx }: { tx: Transaction }) {
         <div className="sub">
           {fmtDay(tx.date)}{tx.description ? ` · ${cat?.name ?? 'Uncategorized'}` : ''}{tx.note ? ` · ${tx.note}` : ''}{tx.source === 'import' ? ' · imported' : ''}
         </div>
-        {(match || mayDouble) && (
+        {(match || mayDouble || tabBill) && (
           <div className="badges">
+            {tabBill && <span className="badge badge-paid" data-tab-charge>on the {tabBill.name} tab</span>}
             {match && <span className="badge badge-paid">matched: {targetLabel(ctx.data, match.target)}</span>}
             {mayDouble && <span className="badge badge-late">may double count</span>}
           </div>
@@ -47,7 +54,14 @@ export function TxRow({ tx }: { tx: Transaction }) {
           {match ? 'Matched' : 'Match'}
         </button>
       )}
-      <button type="button" className="btn ghost" onClick={() => ctx.openForm(tx.source === 'import' ? importedSpec(ctx, tx) : income ? incomeSpec(ctx, tx) : expenseSpec(ctx, tx))}>
+      <button
+        type="button" className="btn ghost"
+        onClick={() => {
+          const charge = tabWeekOf?.charges.find((c) => c.id === tx.id);
+          if (tabBill && tabWeekOf && charge) return ctx.openForm(chargeSpec(ctx, tabBill, tabWeekOf, charge));
+          ctx.openForm(tx.source === 'import' ? importedSpec(ctx, tx) : income ? incomeSpec(ctx, tx) : expenseSpec(ctx, tx));
+        }}
+      >
         Edit
       </button>
       <button

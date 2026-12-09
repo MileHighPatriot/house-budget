@@ -43,7 +43,7 @@ export function warnings(data: AppData, today: ISODate): Warning[] {
   const bills = data.obligations.filter((o) => o.status === 'active' && o.includeInForecast);
 
   // a. two bills that look like the same bill, due in the same month
-  const ahead = occurrences(data, monthStart(monthKey(today)), end).filter((o) => o.included && (o.status === 'unpaid' || o.status === 'open'));
+  const ahead = occurrences(data, monthStart(monthKey(today)), end, today).filter((o) => o.included && (o.status === 'unpaid' || o.status === 'open'));
   const months = new Map<string, Set<string>>();
   const dueDates = new Map<string, ISODate[]>();
   for (const occ of ahead) {
@@ -86,7 +86,7 @@ export function warnings(data: AppData, today: ISODate): Warning[] {
 
   // b. one due date that does not fit its bill
   const stored = new Map(data.occurrenceOverrides.map((o) => [o.id, o]));
-  for (const occ of occurrences(data, addDays(today, -800), addDays(end, 62))) {
+  for (const occ of occurrences(data, addDays(today, -800), addDays(end, 62), today)) {
     if (!occ.included || occ.status !== 'unpaid') continue;
     if (occ.extra) {
       out.push({
