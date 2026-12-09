@@ -2,7 +2,7 @@
 // here is made up.
 
 import { describe, expect, it } from 'vitest';
-import { randomId, remove, upsert } from '../src/lib/actions';
+import { randomId, remove, setOccurrenceStatus, upsert } from '../src/lib/actions';
 import type { BankPurchase, PurchaseFeed } from '../src/lib/bank';
 import { takePurchases, wantsPurchases } from '../src/lib/bankPurchases';
 import { forecast } from '../src/lib/forecast';
@@ -94,6 +94,13 @@ describe('purchases from the bank', () => {
     expect(w.charges[0]).toMatchObject({ fromBank: true, pending: true, description: 'VOLT FASTCHARGE STATION' });
     expect(took.data.transactions.find((t) => t.id === b.id)!.batch).toBe(PENDING_BATCH);
     expect(took.data.transactions.find((t) => t.id === a.id)!.batch).toBe(BANK_BATCH);
+  });
+
+  it('leaves out a purchase in a week that was settled by hand', () => {
+    const paid = setOccurrenceStatus(start, power.id, FRI, 'paid');
+    const took = takePurchases(paid, feed(bought('2026-12-05', 8, 'VOLT FASTCHARGE'), bought('2026-12-06', 6.5, 'CORNER SHOP')), today);
+    expect(took.added).toBe(1);
+    expect(took.data.transactions.map((t) => t.description)).toEqual(['CORNER SHOP']);
   });
 
   it('brings a purchase in once, however often the bank reports it', () => {

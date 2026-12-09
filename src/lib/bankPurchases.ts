@@ -8,15 +8,16 @@ import type { BankPurchase, PurchaseFeed } from './bank';
 import { applyRules } from './csv';
 import { unmatch } from './match';
 import { autoLog, tabForText, wordTabs, type AutoLogged } from './tabCharges';
-import { BANK_BATCH, firstTabWeek, PENDING_BATCH } from './tabs';
+import { BANK_BATCH, PENDING_BATCH, tabWeekOn } from './tabs';
 import type { AppData, ISODate, Obligation, Transaction } from './types';
 
 const isBankRow = (t: Transaction): boolean => t.batch === BANK_BATCH || t.batch === PENDING_BATCH;
 
 /** The tab a purchase belongs to, or nothing when no tab counts it. */
-export function tabForPurchase(tabs: Obligation[], purchase: BankPurchase, today: ISODate): Obligation | undefined {
+export function tabForPurchase(data: AppData, tabs: Obligation[], purchase: BankPurchase, today: ISODate): Obligation | undefined {
   const ob = tabForText(tabs, purchase.description);
-  return ob && purchase.date >= firstTabWeek(ob) && purchase.date <= today ? ob : undefined;
+  // a week settled by hand (marked paid or skipped) is not a tab week: its purchases are already counted
+  return ob && purchase.date <= today && tabWeekOn(data, ob.id, purchase.date, today) ? ob : undefined;
 }
 
 export interface Taken {
@@ -66,7 +67,7 @@ export function takePurchases(data: AppData, feed: PurchaseFeed, today: ISODate)
       continue;
     }
     if (deleted.has(purchase.id)) continue;
-    const ob = tabForPurchase(tabs, purchase, today);
+    const ob = tabForPurchase(next, tabs, purchase, today);
     if (!ob) continue;
     const categoryId = ob.categoryId ?? (applyRules(data.categoryRules, purchase.description) || undefined);
     next = upsert(next, 'transactions', {
