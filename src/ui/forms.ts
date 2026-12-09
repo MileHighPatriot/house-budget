@@ -215,7 +215,7 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
     { key: 'first', label: 'A day it is due (it repeats from this day)', type: 'date', showIf: anchored },
     { key: 'tab', label: 'Spending tab', type: 'toggle', showIf: (v) => v.sched === 'weekly' },
     { key: 'roll', label: 'Leftover rolls over', type: 'toggle', showIf: tabOn },
-    { key: 'words', label: 'Match words for card purchases (comma separated). Card purchases with these words are counted when a bank file is imported. Cash is not: add it by hand.', type: 'text', optional: true, placeholder: 'CORNER SHOP', showIf: tabOn },
+    { key: 'words', label: 'Match words for card purchases (comma separated). Card purchases with these words are counted when the connected bank reports them. Cash is not: add it by hand.', type: 'text', optional: true, placeholder: 'CORNER SHOP', showIf: tabOn },
     { key: 'day', label: 'Due day of the month', type: 'number', showIf: monthlyOrTwice },
     { key: 'day2', label: 'Second due day', type: 'number', showIf: (v) => v.sched === 'twice-monthly' },
     { key: 'date', label: 'Due date', type: 'date', showIf: (v) => v.sched === 'once' },

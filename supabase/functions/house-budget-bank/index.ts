@@ -3,7 +3,8 @@
 //
 // Who can call it: a signed-in member of a household, for their own household only.
 // What comes back: bank names, account labels with every digit masked, kinds,
-// balances and times. Never a token, never an id from the bank link service.
+// balances and times, and (when asked) recent card purchases from the ticked
+// accounts. Never a token, never an id from the bank link service.
 //
 // Keys: PLAID_CLIENT_ID and PLAID_SECRET are function secrets, set in the
 // Supabase dashboard. They are not in this repo and never reach a browser.
@@ -12,7 +13,10 @@
 // house_budget schema only.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { balanceCents, denverWall, dueForRefresh, maskDigits, shouldWrite, totalCents, type ReportedAccount } from './logic.ts';
+import {
+  balanceCents, denverWall, dueForRefresh, maskDigits, PURCHASE_DAYS, shouldWrite, toPurchase, totalCents, uniquePurchases,
+  type Purchase, type ReportedAccount, type ReportedPurchase,
+} from './logic.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -159,6 +163,44 @@ async function refresh(db: Db, householdId: string, force: boolean): Promise<voi
   })).error);
 }
 
+/**
+ * Recent money out of the ticked accounts, pending included. Nothing is stored
+ * here: the app keeps the purchases it wants. Throws when a bank cannot be read,
+ * so the app never takes a short list for the whole list.
+ */
+async function purchases(db: Db, householdId: string): Promise<{ since: string; rows: Purchase[] }> {
+  const [items, accounts] = await Promise.all([
+    db.from('bank_items').select('id, access_token').eq('household_id', householdId),
+    db.from('bank_accounts').select('item_id, link_account, label').eq('household_id', householdId).eq('counts', true),
+  ]);
+  check(items.error); check(accounts.error);
+  const now = Date.now();
+  const day = 24 * 60 * 60 * 1000;
+  const since = denverWall(new Date(now - PURCHASE_DAYS * day)).slice(0, 10);
+  const until = denverWall(new Date(now + day)).slice(0, 10);
+  const found: Purchase[] = [];
+  for (const item of items.data ?? []) {
+    const mine = (accounts.data ?? []).filter((a: Db) => a.item_id === item.id);
+    if (!mine.length) continue;
+    const labels = new Map<string, string>(mine.map((a: Db) => [a.link_account, a.label]));
+    for (let offset = 0, total = 1; offset < total;) {
+      const page = await plaid('/transactions/get', {
+        access_token: item.access_token, start_date: since, end_date: until,
+        options: { account_ids: [...labels.keys()], count: 500, offset },
+      });
+      const list = (page.transactions ?? []) as ReportedPurchase[];
+      total = Number(page.total_transactions ?? 0);
+      for (const tx of list) {
+        const purchase = await toPurchase(householdId, tx, labels.get(String(tx.account_id)) ?? '');
+        if (purchase) found.push(purchase);
+      }
+      if (!list.length) break;
+      offset += list.length;
+    }
+  }
+  return { since, rows: uniquePurchases(found) };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   try {
@@ -166,6 +208,7 @@ Deno.serve(async (req) => {
     const { userId, householdId, db } = await caller(req);
     const body = await req.json().catch(() => ({}));
     let wrote = false;
+    let extra: Record<string, unknown> = {};
 
     switch (body.action) {
       case 'status':
@@ -219,6 +262,10 @@ Deno.serve(async (req) => {
       case 'refresh':
         await refresh(db, householdId, body.force === true);
         wrote = await applyTotal(db, householdId, body.appAccountId);
+        if (body.purchases === true) {
+          // a bank that will not give purchases must not stop the balance
+          try { extra = { purchases: await purchases(db, householdId) }; } catch (err) { extra = { purchaseError: maskDigits((err as Error).message) }; }
+        }
         break;
 
       case 'disconnect': {
@@ -234,7 +281,7 @@ Deno.serve(async (req) => {
       default:
         throw new Refused(400, 'Unknown request.');
     }
-    return reply(200, { ...(await status(db, householdId)), wrote });
+    return reply(200, { ...(await status(db, householdId)), wrote, ...extra });
   } catch (err) {
     const status = err instanceof Refused ? err.status : 500;
     return reply(status, { error: maskDigits((err as Error).message) });

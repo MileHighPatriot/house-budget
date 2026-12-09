@@ -6,6 +6,7 @@
 // app never sees a bank password, a token or an account number.
 
 import { supabase } from './remote/supabase';
+import type { ISODate } from './types';
 
 export const BANK_FUNCTION = 'house-budget-bank';
 
@@ -31,7 +32,24 @@ export interface BankStatus {
   lastError: string;
   /** This call changed the app's balance. */
   wrote?: boolean;
+  /** Asked for with a refresh: recent card purchases from the ticked accounts. */
+  purchases?: PurchaseFeed;
+  /** Why the purchases could not be read, when they could not. */
+  purchaseError?: string;
 }
+
+/** One card purchase as the server reports it. Its id is our own, never the bank link service's. */
+export interface BankPurchase {
+  id: string;
+  date: ISODate;
+  /** Money out, as a plus. */
+  cents: number;
+  description: string;
+  pending: boolean;
+  account: string;
+}
+/** Every purchase since a day. A purchase missing from it is gone at the bank. */
+export interface PurchaseFeed { since: ISODate; rows: BankPurchase[] }
 
 /** The balance the ticked accounts add up to, or null when nothing is ticked or a figure is missing. */
 export function countedCents(status: BankStatus): number | null {
@@ -68,18 +86,22 @@ let lastAsked = 0;
 let missing = false; // the server side is not set up: stop asking until the next launch
 
 /**
- * Ask the server to fetch fresh balances and put them in the app's balance.
+ * Ask the server to fetch fresh balances and put them in the app's balance,
+ * and for recent card purchases when a spending tab counts them.
  * Safe to call often: it is rate limited here and again on the server.
  * Never throws: a bank that cannot be reached just leaves the old balance.
  */
-export async function refreshBalances(appAccountId: string, now = Date.now()): Promise<boolean> {
-  if (!supabase || missing || now - lastAsked < CLIENT_GAP_MS) return false;
+export async function refreshBalances(
+  appAccountId: string, wantPurchases = false, now = Date.now(),
+): Promise<{ wrote: boolean; purchases?: PurchaseFeed }> {
+  if (!supabase || missing || now - lastAsked < CLIENT_GAP_MS) return { wrote: false };
   lastAsked = now;
   try {
-    return (await bankCall('refresh', { appAccountId })).wrote === true;
+    const got = await bankCall('refresh', { appAccountId, ...(wantPurchases ? { purchases: true } : {}) });
+    return { wrote: got.wrote === true, ...(got.purchases ? { purchases: got.purchases } : {}) };
   } catch (err) {
     if (/not found|failed to send|404/i.test(String((err as Error).message))) missing = true;
-    return false;
+    return { wrote: false };
   }
 }
 

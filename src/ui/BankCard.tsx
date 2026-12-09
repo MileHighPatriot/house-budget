@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { bankCall, bankLine, openBankSignIn, type Bank, type BankStatus } from '../lib/bank';
+import { takePurchases } from '../lib/bankPurchases';
+import { fmtDay } from '../lib/dates';
+import { autoLogText } from '../lib/tabCharges';
 import { fmt } from '../lib/money';
 import { fmtInstant } from '../lib/sync';
 import { useApp } from './ctx';
@@ -26,7 +29,19 @@ export function BankCard() {
       const next = await work();
       if (next) {
         setStatus(next);
-        if (next.wrote) ctx.syncNow();
+        let moved = false;
+        if (next.purchases) {
+          const feed = next.purchases;
+          let said = '';
+          ctx.update((d) => {
+            const took = takePurchases(d, feed, ctx.today);
+            moved = took.added + took.changed + took.removed + took.logged.length > 0;
+            said = autoLogText(took.logged);
+            return moved ? took.data : d;
+          });
+          if (said) ctx.toast(said);
+        }
+        if (next.wrote || moved) ctx.syncNow();
       }
     } catch (err) {
       setProblem(String((err as Error).message ?? err));
@@ -103,12 +118,30 @@ export function BankCard() {
         {!busy && status.lastError ? ` (${status.lastError})` : ''}
       </div>
       {problem && <p className="note" role="alert">{problem}</p>}
+      {status.purchaseError && <p className="note" role="alert">Card purchases could not be read: {status.purchaseError}</p>}
+      {status.purchases && (
+        <details data-testid="bank-purchases" style={{ marginBottom: 10 }}>
+          <summary className="sub">
+            Card purchases since {fmtDay(status.purchases.since)} ({status.purchases.rows.length}). Use a word from a line as a spending tab’s match word.
+          </summary>
+          {status.purchases.rows.length === 0 && <p className="note">The bank reported none yet. A new connection can take a day.</p>}
+          <ul className="list">
+            {[...status.purchases.rows].reverse().map((p) => (
+              <li key={p.id} className="row between" data-purchase={p.id}>
+                <span className="sub grow">{fmtDay(p.date)} · {p.description || 'no description'}{p.pending ? ' · pending' : ''}</span>
+                <span className="num">{fmt(p.cents)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="note">Only purchases that match a spending tab are kept. The rest are shown here and not saved.</p>
+        </details>
+      )}
       <div className="btns">
         <button type="button" className="btn" disabled={!!busy} onClick={connect}>Connect a bank</button>
         {status.banks.length > 0 && (
           <button
             type="button" className="btn" disabled={!!busy}
-            onClick={() => run('Checking the bank', () => bankCall('refresh', { force: true, appAccountId }))}
+            onClick={() => run('Checking the bank', () => bankCall('refresh', { force: true, appAccountId, purchases: true }))}
           >
             Refresh now
           </button>

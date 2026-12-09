@@ -8,6 +8,10 @@ import { fmt } from './money';
 import { amountOn, linkKey, links, type Link } from './schedule';
 import type { Account, AppData, ISODate, Obligation, Transaction } from './types';
 
+/** How a purchase read from the bank is marked: posted, or still pending. */
+export const BANK_BATCH = 'Bank';
+export const PENDING_BATCH = 'Bank, pending';
+
 export interface TabCharge {
   /** The entry's id. */
   id: string;
@@ -18,6 +22,10 @@ export interface TabCharge {
   fromBank: boolean;
   /** Already part of the balance the forecast starts from. */
   inBalance: boolean;
+  /** Bank rows only: the bank's description, digits masked. */
+  description?: string;
+  /** A card purchase the bank has not finished posting. Its amount can still change. */
+  pending?: boolean;
 }
 
 export interface TabWeek {
@@ -72,6 +80,8 @@ export function chargeInBalance(row: Transaction, account: Account | undefined):
 const toCharge = (row: Transaction, account: Account | undefined): TabCharge => ({
   id: row.id, date: row.date, cents: Math.abs(row.amountCents), note: row.note,
   fromBank: row.source === 'import', inBalance: chargeInBalance(row, account),
+  ...(row.batch === PENDING_BATCH ? { pending: true } : {}),
+  ...(row.description ? { description: row.description } : {}),
 });
 
 /**

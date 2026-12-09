@@ -69,7 +69,7 @@ function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart
             <div className="grow">
               <div className="item-name">{fmtWeekday(c.date)}</div>
               <div className="sub">{c.note && c.note !== ob.name ? c.note : c.fromBank ? 'Card purchase' : 'Typed in'}</div>
-              {c.fromBank && <div className="badges"><span className="badge badge-paid">from bank</span></div>}
+              {c.fromBank && <div className="badges"><span className="badge badge-paid">from bank</span>{c.pending && <span className="badge">pending</span>}</div>}
             </div>
             <span className="amount">{fmt(c.cents)}</span>
             {c.fromBank ? (
@@ -90,8 +90,8 @@ function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart
       </ul>
       <p className="caption" data-testid="tab-help">
         {words.length > 0
-          ? `Card purchases with ${words.map((w) => `"${w}"`).join(' or ')} in the bank description are counted when you import a bank file. `
-          : 'To count card purchases from a bank file, add match words on the bill. '}
+          ? `Card purchases with ${words.map((w) => `"${w}"`).join(' or ')} in the bank description are counted when the bank reports them, or when you import a bank file. `
+          : 'To count card purchases, add match words on the bill. '}
         {CASH_NOTE}{' '}
         {ob.tabRollover
           ? 'What is left when the week ends is added to next week. Going over is taken off next week.'
@@ -193,7 +193,7 @@ export function TabCards() {
                 {week.charges.map((c) => (
                   <li key={c.id} className="row between" data-charge={c.id}>
                     <span className="sub grow">
-                      {fmtDay(c.date)} · {c.note && c.note !== ob.name ? c.note : c.fromBank ? 'card purchase' : 'typed in'}{c.fromBank ? ' · from bank' : ''}
+                      {fmtDay(c.date)} · {c.note && c.note !== ob.name ? c.note : c.fromBank ? c.description || 'card purchase' : 'typed in'}{c.fromBank ? ' · from bank' : ''}{c.pending ? ' · pending' : ''}
                     </span>
                     <span className="num">{fmt(c.cents)}</span>
                   </li>

@@ -147,6 +147,7 @@ How it works:
 - In Settings, "Connect a bank" opens the bank link service's own sign-in screen (Plaid). The app never sees a bank password or an account number.
 - The connection is kept on the server, in three tables that only the server function `house-budget-bank` can read (`supabase/sql/0002_bank_links.sql`). Signed-in people have no access to them, they are never synced to a device, and they are not in backups.
 - You tick which bank accounts make up your balance. Their total becomes the app's balance, with "as of" set to the time it was fetched.
+- Card purchases: when a spending tab has match words, the app also asks for recent money out of the ticked accounts (the last 14 days, pending included). A purchase whose description holds a tab's match word is saved as an entry and counted on that tab's week. Every other purchase is ignored and never stored. The server keeps none of them, and gives each purchase its own id (a one-way hash), never the bank link service's id. Settings, Bank balances, Refresh now lists what the bank reported, to pick match words from.
 - Balances are fetched when the app opens or comes back to the front, at most once every ten minutes for the household, or when you tap "Refresh now". The new balance reaches every device through normal sync.
 - Cash accounts count what is available to spend. A card or loan counts as money owed.
 - Everything the app is shown has its digits masked in account names, and it only ever gets this project's own row ids.

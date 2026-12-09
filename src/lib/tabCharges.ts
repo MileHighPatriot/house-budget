@@ -83,6 +83,16 @@ export interface AutoLogged {
 const keywordHit = (ob: Obligation, text: string): number =>
   Math.max(0, ...(ob.matchWords ?? []).map((w) => w.trim().toLowerCase()).filter((w) => w !== '' && text.includes(w)).map((w) => w.length));
 
+/** Tabs that count card purchases: the switch is on and there is at least one match word. */
+export const wordTabs = (data: AppData): Obligation[] =>
+  data.obligations.filter((o) => isTab(o) && (o.matchWords ?? []).some((w) => w.trim() !== ''));
+
+/** The tab a bank description belongs to: the one with the longest match word in it. */
+export function tabForText(tabs: Obligation[], description: string): Obligation | undefined {
+  const text = description.toLowerCase();
+  return tabs.map((o) => ({ o, hit: keywordHit(o, text) })).filter((x) => x.hit > 0).sort((a, b) => b.hit - a.hit)[0]?.o;
+}
+
 /**
  * Bank rows that are purchases at a tab's merchant become charges on that tab.
  * A row counts when it is money out, not a transfer, not matched to anything,
@@ -92,7 +102,7 @@ const keywordHit = (ob: Obligation, text: string): number =>
  * not counted twice. Rows dated outside any tab week are left alone.
  */
 export function autoLog(data: AppData, today: ISODate): { data: AppData; logged: AutoLogged[] } {
-  const tabs = data.obligations.filter((o) => isTab(o) && (o.matchWords ?? []).some((w) => w.trim() !== ''));
+  const tabs = wordTabs(data);
   const logged: AutoLogged[] = [];
   if (tabs.length === 0) return { data, logged };
   const transfers = transferIds(data);
@@ -102,9 +112,7 @@ export function autoLog(data: AppData, today: ISODate): { data: AppData; logged:
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   let next = data;
   for (const row of rows) {
-    const text = (row.description ?? '').toLowerCase();
-    // the tab with the longest keyword in the description wins
-    const ob = tabs.map((o) => ({ o, hit: keywordHit(o, text) })).filter((x) => x.hit > 0).sort((a, b) => b.hit - a.hit)[0]?.o;
+    const ob = tabForText(tabs, row.description ?? '');
     if (!ob) continue;
     const cents = Math.abs(row.amountCents);
     const twin = [...tabWeeks(next, ob, today, today).values()]

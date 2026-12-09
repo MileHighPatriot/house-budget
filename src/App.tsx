@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { today as todayNow } from './lib/dates';
 import { isEmpty } from './lib/empty';
 import { heldConflicts } from './lib/remote/engine';
 import { refreshBalances } from './lib/bank';
+import { takePurchases, wantsPurchases } from './lib/bankPurchases';
+import { autoLogText } from './lib/tabCharges';
 import { isRoutineWait, QUIET_WAIT_MS, statusLine } from './lib/remote/syncer';
 import { deviceStorage } from './lib/storage';
 import { Store } from './lib/store';
@@ -91,11 +93,27 @@ export function App() {
   // a connected bank reports the balance: ask when the app opens or comes back to the front
   const mainAccountId = data?.accounts[0]?.id;
   const signedIn = gate.kind === 'ready';
+  const wantsPurchasesNow = useRef(false);
+  wantsPurchasesNow.current = !!data && wantsPurchases(data);
   useEffect(() => {
     if (!signedIn || !mainAccountId) return;
     const ask = () => {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
-      void refreshBalances(mainAccountId).then((wrote) => { if (wrote) syncNow(); });
+      void refreshBalances(mainAccountId, wantsPurchasesNow.current).then(({ wrote, purchases }) => {
+        let moved = false;
+        if (purchases) {
+          let said = '';
+          // purchases at a spending tab's stores go on the tab as the bank reports them
+          store.update((d) => {
+            const took = takePurchases(d, purchases, todayNow());
+            moved = took.added + took.changed + took.removed + took.logged.length > 0;
+            said = autoLogText(took.logged);
+            return moved ? took.data : d;
+          });
+          if (said) setToast(said);
+        }
+        if (wrote || moved) syncNow();
+      });
     };
     ask();
     document.addEventListener('visibilitychange', ask);
