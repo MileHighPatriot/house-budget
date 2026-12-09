@@ -14,7 +14,7 @@ import { unmatch } from './match';
 import { autoLog, tabForText, wordTabs, type AutoLogged } from './tabCharges';
 import { tabWeekOn } from './tabs';
 import type { AppData, ISODate, Obligation, Transaction } from './types';
-import { planBankRows, type StoredBankRow } from '../../supabase/functions/house-budget-bank/logic';
+import { planBankRows, type StoredBankRow } from '../../supabase/functions/_shared/purchases';
 
 /** The tab a purchase belongs to, or nothing when no tab counts it. */
 export function tabForPurchase(data: AppData, tabs: Obligation[], purchase: BankPurchase, today: ISODate): Obligation | undefined {

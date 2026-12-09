@@ -78,8 +78,33 @@ export async function bankCall(action: string, body: Record<string, unknown> = {
     const said = response && typeof response.json === 'function' ? await response.json().catch(() => null) : null;
     throw new Error(said?.error ?? error.message);
   }
+  noteBankChecked(data);
   return data;
 }
+
+// --- when the bank was last checked ---
+// The server keeps this (bank_state.refreshed_at) and sends it with every
+// answer. It is not a synced record, so it is held here for as long as the
+// app is open, and nowhere else.
+
+let checkedAt: string | null = null;
+const watchers = new Set<() => void>();
+
+/** The last time the server fetched from the bank, as far as this device has heard. A UTC instant, or null. */
+export const bankCheckedAt = (): string | null => checkedAt;
+export function watchBankChecked(onChange: () => void): () => void {
+  watchers.add(onChange);
+  return () => { watchers.delete(onChange); };
+}
+/** Takes the time from a server answer. An older or missing time changes nothing. */
+export function noteBankChecked(status: { refreshedAt?: string | null } | null | undefined): void {
+  const at = status?.refreshedAt;
+  if (!at || Number.isNaN(Date.parse(at)) || (checkedAt && Date.parse(at) <= Date.parse(checkedAt))) return;
+  checkedAt = at;
+  for (const tell of watchers) tell();
+}
+/** For tests. */
+export const forgetBankChecked = (): void => { checkedAt = null; };
 
 // --- auto refresh ---
 

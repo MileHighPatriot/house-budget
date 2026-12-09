@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { bankLine, countedCents, type BankStatus } from '../src/lib/bank';
 import {
@@ -123,6 +123,13 @@ describe('the server side keeps bank links out of reach', () => {
     // nothing is ever written to the log but the fixed lines in serve.ts
     expect(fn.match(/console\.\w+\(/g)).toEqual(['console.log(']);
     expect(serve).not.toMatch(/console\./);
+  });
+
+  test('the app takes nothing from the function folder, only the shared file, which imports nothing', () => {
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []));
+    for (const file of files('src')) expect(readFileSync(file, 'utf8'), file).not.toMatch(/functions\/house-budget-bank/);
+    expect(readFileSync('supabase/functions/_shared/purchases.ts', 'utf8')).not.toMatch(/^\s*(import|export) .* from /m);
   });
 
   test('the app holds no bank key and stores nothing from the bank link', () => {

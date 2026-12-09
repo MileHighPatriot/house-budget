@@ -11,7 +11,7 @@ import {
   type BankRecord, type TabRule, type WebhookKey,
 } from '../supabase/functions/house-budget-bank/logic';
 import {
-  forgetKeys, handle, Refused, type AccountRow, type Deps, type ItemRow, type KeptRow, type Store,
+  forgetKeys, handle, KEY_CACHE_MAX, Refused, UNKNOWN_KEY_MS, WEBHOOK_MAX_BYTES, type AccountRow, type Deps, type ItemRow, type KeptRow, type Store,
 } from '../supabase/functions/house-budget-bank/serve';
 import { firstTabWeek, tabWeekStart } from '../src/lib/tabs';
 import { cents, seed } from './helpers';
@@ -91,6 +91,13 @@ function storeOf(w: World): Store {
     setCounts: async (hid, id, counts) => { const a = w.accounts.find((x) => x.household_id === hid && x.id === id); if (a) a.counts = counts; },
     state: async (hid) => w.state[hid] ?? null,
     saveState: async (hid, refreshed_at, last_error) => { w.state[hid] = { refreshed_at, last_error }; },
+    // checked and set in one step, as the database does it
+    claimAsk: async (hid, nowIso, olderThanIso) => {
+      const had = w.state[hid]?.refreshed_at;
+      if (had && had >= olderThanIso) return false;
+      w.state[hid] = { refreshed_at: nowIso, last_error: w.state[hid]?.last_error ?? '' };
+      return true;
+    },
     appAccount: async (hid, id) => w.appAccounts.find((a) => a.household_id === hid && a.id === id) ?? null,
     appAccountIds: async (hid) => w.appAccounts.filter((a) => a.household_id === hid).map((a) => a.id),
     saveBalance: async (hid, id, balance_cents, balance_as_of, updated_at) => {
@@ -231,6 +238,67 @@ describe('a webhook is believed only with the service signature', () => {
     await t.hook(raw, await sign(raw));
     await t.hook(raw, await sign(raw));
     expect(t.paths().filter((p) => p === '/webhook_verification_key/get')).toHaveLength(1);
+  });
+
+  it('does not ask twice about a key id the service does not know', async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    const raw = update();
+    // a flood with one made-up key id: one lookup, then refused from memory
+    for (let i = 0; i < 20; i++) expect((await t.hook(raw, await sign(raw, { kid: 'made-up' }))).status).toBe(401);
+    expect(t.paths()).toEqual(['/webhook_verification_key/get']);
+    // the same when the service answers with a refusal instead of no key
+    t.b.calls.length = 0;
+    t.b.refuse = { '/webhook_verification_key/get': 'INVALID_WEBHOOK_VERIFICATION_KEY_ID' };
+    for (let i = 0; i < 5; i++) expect((await t.hook(raw, await sign(raw, { kid: 'refused' }))).status).toBe(401);
+    expect(t.paths()).toEqual(['/webhook_verification_key/get']);
+    // a real key still works alongside
+    t.b.refuse = {};
+    t.b.key = key;
+    expect((await t.hook(raw, await sign(raw, { kid: 'real' }))).status).toBe(200);
+    // after five minutes an unknown id may be asked about once more
+    t.b.calls.length = 0;
+    t.clock.now = new Date(NOW.getTime() + UNKNOWN_KEY_MS + 1000);
+    t.b.key = null;
+    await t.hook(raw, await sign(raw, { kid: 'made-up', iat: Math.floor(t.clock.now.getTime() / 1000) }));
+    await t.hook(raw, await sign(raw, { kid: 'made-up', iat: Math.floor(t.clock.now.getTime() / 1000) }));
+    expect(t.paths()).toEqual(['/webhook_verification_key/get']);
+  });
+
+  it('remembers only so many key ids, known or not', async () => {
+    const { sign } = await signer();
+    const t = setup();
+    const raw = update();
+    for (let i = 0; i < KEY_CACHE_MAX + 10; i++) await t.hook(raw, await sign(raw, { kid: `flood-${i}` }));
+    expect(t.paths()).toHaveLength(KEY_CACHE_MAX + 10);
+    // the newest are still remembered; the oldest were dropped and would be asked about again
+    t.b.calls.length = 0;
+    await t.hook(raw, await sign(raw, { kid: `flood-${KEY_CACHE_MAX + 9}` }));
+    expect(t.paths()).toEqual([]);
+    await t.hook(raw, await sign(raw, { kid: 'flood-0' }));
+    expect(t.paths()).toEqual(['/webhook_verification_key/get']);
+  });
+
+  it('refuses a body over the cap before reading, hashing or looking up a key', async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    t.b.key = key;
+    const big = JSON.stringify({ webhook_type: 'TRANSACTIONS', webhook_code: 'DEFAULT_UPDATE', item_id: 'item-abc', pad: 'x'.repeat(WEBHOOK_MAX_BYTES) });
+    // properly signed, and still refused
+    expect(await t.hook(big, await sign(big))).toEqual({ status: 413, json: { error: 'Too large.' } });
+    expect(t.paths()).toEqual([]);
+    // a body that lies about its length, or gives none, is cut off as it streams in
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) { sent += 1; controller.enqueue(new Uint8Array(16 * 1024).fill(32)); if (sent > 50) controller.close(); },
+    });
+    const res = await handle(new Request(HOOK, { method: 'POST', headers: { 'Plaid-Verification': await sign(big) }, body: stream, duplex: 'half' } as RequestInit), t.deps);
+    expect(res.status).toBe(413);
+    expect(sent).toBeLessThan(10);
+    expect(t.paths()).toEqual([]);
+    // right at the cap is read as usual
+    const edge = ' '.repeat(WEBHOOK_MAX_BYTES);
+    expect((await t.hook(edge, await sign(edge))).status).toBe(200);
   });
 
   it('acknowledges other webhooks and does nothing', async () => {
@@ -460,6 +528,36 @@ describe('asking the bank to look now', () => {
     expect(mayAskBank('2026-12-08T17:55:00Z', NOW)).toBe(true);
     expect(mayAskBank('2026-12-08T17:55:01Z', NOW)).toBe(false);
     expect(mayAskBank(null, NOW)).toBe(true);
+  });
+
+  it('asks once when several requests arrive together', async () => {
+    const t = setup();
+    const body = { action: 'refresh', force: true, appAccountId: 'app-1', purchases: true };
+    const post = () => handle(new Request(URL_, { method: 'POST', headers: { Authorization: 'Bearer good' }, body: JSON.stringify(body) }), t.deps);
+    const answers = await Promise.all([post(), post(), post()]);
+    expect(answers.map((r) => r.status)).toEqual([200, 200, 200]);
+    // every one of them still read the balance and the purchases
+    expect(t.paths().filter((p) => p === '/transactions/get')).toHaveLength(3);
+    // but the bank was asked to look once, and the webhook was checked once
+    expect(t.paths().filter((p) => p === '/transactions/refresh')).toHaveLength(1);
+    expect(t.paths().filter((p) => p === '/item/get')).toHaveLength(1);
+  });
+
+  it('takes the turn before it asks, so a slow or failing ask is not repeated', async () => {
+    const t = setup();
+    const order: string[] = [];
+    const claim = t.deps.store.claimAsk;
+    t.deps.store.claimAsk = async (...args) => { const won = await claim(...args); order.push(`claim ${won}`); return won; };
+    const plaid = t.deps.plaid;
+    t.deps.plaid = async (path, body) => { order.push(path); return plaid(path, body); };
+    t.b.refuse = { '/transactions/refresh': 'TRANSACTIONS_LIMIT' };
+    await t.call({ action: 'refresh', force: true, appAccountId: 'app-1' });
+    expect(order.slice(0, 2)).toEqual(['claim true', '/transactions/refresh']);
+    // the refused ask still used up the turn: a retry a minute later does not ask again
+    order.length = 0;
+    t.clock.now = new Date(NOW.getTime() + 60 * 1000);
+    await t.call({ action: 'refresh', force: true, appAccountId: 'app-1' });
+    expect(order).toEqual(['/accounts/balance/get']);
   });
 
   it('carries on when the bank link service refuses to look, and notes only the code', async () => {

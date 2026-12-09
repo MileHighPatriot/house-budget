@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { randomId, setOccurrenceStatus, upsert } from '../src/lib/actions';
+import { bankCheckedAt, forgetBankChecked, noteBankChecked, watchBankChecked } from '../src/lib/bank';
 import { addDays } from '../src/lib/dates';
 import { estimateWeeks, fillFromDue } from '../src/lib/estimate';
 import { forecast, monthSummary } from '../src/lib/forecast';
@@ -572,6 +573,36 @@ describe('the line that says how fresh the bank data is', () => {
     expect(freshLine(bankWrote('2026-12-09T00:09'), '2026-12-09')).toBe('Bank checked 12:09 AM');
     // checked on an earlier day: the day is named
     expect(freshLine(bankWrote('2026-12-08T17:40'), '2026-12-09')).toBe('Bank checked Dec 8, 5:40 PM');
+  });
+
+  it('goes by when the server last fetched from the bank, once this device has heard it', () => {
+    // the balance was last written at 8:27, but the bank was checked again at 9:28 and nothing had changed
+    const d = withRows(bankWrote('2026-12-09T08:27'), fromBank('2026-12-08', 'Bank'));
+    expect(freshLine(d, '2026-12-09', '2026-12-09T16:28:31.000Z')).toBe('Bank checked 9:28 AM, newest purchase seen Dec 8');
+    expect(freshLine(d, '2026-12-10', '2026-12-09T16:28:31.000Z')).toBe('Bank checked Dec 9, 9:28 AM, newest purchase seen Dec 8');
+    // a typed balance does not hide it, and nothing heard falls back to the balance
+    const typed: AppData = { ...d, accounts: [{ ...d.accounts[0], updatedBy: 'device-1' }] };
+    expect(freshLine(typed, '2026-12-09', '2026-12-09T16:28:31.000Z')).toBe('Bank checked 9:28 AM, newest purchase seen Dec 8');
+    for (const none of [null, undefined, '', 'soon']) expect(freshLine(d, '2026-12-09', none)).toBe('Bank checked 8:27 AM, newest purchase seen Dec 8');
+  });
+
+  it('keeps the newest time a server answer gave, for as long as the app is open', () => {
+    forgetBankChecked();
+    let told = 0;
+    const stop = watchBankChecked(() => { told += 1; });
+    expect(bankCheckedAt()).toBeNull();
+    noteBankChecked({ refreshedAt: '2026-12-09T16:28:31.000Z' });
+    noteBankChecked({ refreshedAt: '2026-12-09T16:00:00.000Z' }); // older: ignored
+    noteBankChecked({ refreshedAt: null });
+    noteBankChecked({ refreshedAt: 'soon' });
+    noteBankChecked(null);
+    expect(bankCheckedAt()).toBe('2026-12-09T16:28:31.000Z');
+    expect(told).toBe(1);
+    stop();
+    noteBankChecked({ refreshedAt: '2026-12-09T17:00:00.000Z' });
+    expect(told).toBe(1);
+    expect(bankCheckedAt()).toBe('2026-12-09T17:00:00.000Z');
+    forgetBankChecked();
   });
 
   it('leaves out the half it does not know', () => {

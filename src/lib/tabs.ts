@@ -7,7 +7,7 @@ import { addDays, diffDays, fmtDay, nowLocal } from './dates';
 import { fmt } from './money';
 import { amountOn, linkKey, links, type Link } from './schedule';
 import type { Account, AppData, ISODate, Obligation, Transaction } from './types';
-import { BANK_BATCH, PENDING_BATCH } from '../../supabase/functions/house-budget-bank/logic';
+import { BANK_BATCH, PENDING_BATCH } from '../../supabase/functions/_shared/purchases';
 
 export { BANK_BATCH, PENDING_BATCH };
 
@@ -220,15 +220,18 @@ function fmtCheck(asOf: string, today: ISODate): string {
 
 /**
  * "Bank checked 8:27 AM, newest purchase seen Dec 8".
- * Bank checked: the balance's "as of" time, but only when the bank wrote it
- * (a balance typed in by hand says nothing about the bank).
+ * Bank checked: when the server last fetched from the bank, which it sends
+ * with every answer. Before this device has heard that, the balance's "as of"
+ * time, but only when the bank wrote it (a typed balance says nothing about the bank).
  * Newest purchase seen: the latest day among the entries read from the bank.
  * A half that is not known is left out; with neither, the line is empty.
  */
-export function freshLine(data: AppData, today: ISODate): string {
+export function freshLine(data: AppData, today: ISODate, checkedAt?: string | null): string {
   const account = data.accounts[0];
-  const checked = account && !account.updatedBy && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(account.balanceAsOf)
-    ? `Bank checked ${fmtCheck(account.balanceAsOf, today)}` : '';
+  // the server's own "last fetched" time when this device has heard it, else the balance's "as of"
+  const heard = checkedAt && !Number.isNaN(Date.parse(checkedAt)) ? nowLocal(new Date(checkedAt)) : '';
+  const asOf = heard || (account && !account.updatedBy && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(account.balanceAsOf) ? account.balanceAsOf : '');
+  const checked = asOf ? `Bank checked ${fmtCheck(asOf, today)}` : '';
   const newest = data.transactions.filter((t) => t.batch === BANK_BATCH || t.batch === PENDING_BATCH).map((t) => t.date).sort().at(-1);
   const seen = newest ? `newest purchase seen ${fmtDay(newest)}` : '';
   const line = [checked, seen].filter(Boolean).join(', ');

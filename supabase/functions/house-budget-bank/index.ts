@@ -101,6 +101,15 @@ function store(db: Db): Store {
     async saveState(householdId, refreshedAt, lastError) {
       check((await db.from('bank_state').upsert({ household_id: householdId, refreshed_at: refreshedAt, last_error: lastError })).error);
     },
+    async claimAsk(householdId, nowIso, olderThanIso) {
+      // the row has to exist for the update below to have something to win
+      check((await db.from('bank_state').upsert({ household_id: householdId }, { onConflict: 'household_id', ignoreDuplicates: true })).error);
+      // one statement: of several requests at once, the database lets exactly one change the row
+      const won = await db.from('bank_state').update({ refreshed_at: nowIso }).eq('household_id', householdId)
+        .or(`refreshed_at.is.null,refreshed_at.lt."${olderThanIso}"`).select('household_id');
+      check(won.error);
+      return (won.data ?? []).length > 0;
+    },
     async appAccount(householdId, id) {
       const got = await db.from('accounts').select('id, balance_cents, balance_as_of, updated_at')
         .eq('id', id).eq('household_id', householdId).is('deleted_at', null).maybeSingle();

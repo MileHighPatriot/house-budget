@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from 'react';
+import { bankCheckedAt, watchBankChecked } from '../lib/bank';
 import { fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { fmt, toInput } from '../lib/money';
 import { occurrences, type Occurrence } from '../lib/schedule';
@@ -163,7 +165,8 @@ export function TabAlerts() {
 export function TabCards() {
   const ctx = useApp();
   const tabs = tabsNow(ctx.data, ctx.today);
-  const fresh = freshLine(ctx.data, ctx.today);
+  const checkedAt = useSyncExternalStore(watchBankChecked, bankCheckedAt);
+  const fresh = freshLine(ctx.data, ctx.today, checkedAt);
   return (
     <>
       {tabs.map(({ obligation: ob, week }) => {

@@ -11,7 +11,7 @@
 // accounts. Never a token, never an id from the bank link service.
 
 import {
-  balanceCents, denverWall, dueForRefresh, isPurchaseWebhook, maskDigits, mayAskBank, planBankRows, PURCHASE_DAYS, shouldWrite,
+  ASK_BANK_GAP_MS, balanceCents, denverWall, dueForRefresh, isPurchaseWebhook, maskDigits, mayAskBank, planBankRows, PURCHASE_DAYS, shouldWrite,
   tabRuleFor, toPurchase, totalCents, uniquePurchases, verifyWebhook,
   type BankRecord, type Purchase, type ReportedAccount, type ReportedPurchase, type StoredBankRow, type TabRule, type WebhookKey,
 } from './logic.ts';
@@ -41,6 +41,12 @@ export interface Store {
   setCounts(householdId: string, accountId: unknown, counts: boolean): Promise<void>;
   state(householdId: string): Promise<{ refreshed_at: string | null; last_error: string } | null>;
   saveState(householdId: string, refreshedAt: string, lastError: string): Promise<void>;
+  /**
+   * Takes the turn to ask the bank: sets "refreshed at" to now, but only when
+   * it is unset or older than the cutoff, in one statement. True for the one
+   * request that set it; every other request at the same moment gets false.
+   */
+  claimAsk(householdId: string, nowIso: string, olderThanIso: string): Promise<boolean>;
   appAccount(householdId: string, id: string): Promise<AppAccountRow | null>;
   /** The app's accounts that are not deleted. */
   appAccountIds(householdId: string): Promise<string[]>;
@@ -185,7 +191,9 @@ async function refresh(deps: Deps, householdId: string, force: boolean, ask = tr
   if (!dueForRefresh(state?.refreshed_at, now, force)) return;
   const items = await deps.store.items(householdId);
   if (!items.length) return;
-  const asking = ask && mayAskBank(state?.refreshed_at, now);
+  // the stamp is taken before the bank is asked, and only one request can take it: three at once make one call
+  const asking = ask && mayAskBank(state?.refreshed_at, now)
+    && await deps.store.claimAsk(householdId, now.toISOString(), new Date(now.getTime() - ASK_BANK_GAP_MS).toISOString());
   const problems: string[] = [];
   for (const item of items) {
     if (asking) {
@@ -261,6 +269,40 @@ export async function keepPurchases(deps: Deps, householdId: string, feed: { sin
 
 // the service's signing keys, by key id, for as long as this instance lives
 const keys = new Map<string, WebhookKey>();
+// key ids the service did not know, and until when not to ask about them again
+const unknownKeys = new Map<string, number>();
+/** A key id that was not found is not looked up again for this long. */
+export const UNKNOWN_KEY_MS = 5 * 60 * 1000;
+/** How many key ids are remembered, known or not. Past that the oldest is dropped. */
+export const KEY_CACHE_MAX = 50;
+/** A webhook body bigger than this is refused unread. Real ones are a few hundred bytes. */
+export const WEBHOOK_MAX_BYTES = 64 * 1024;
+
+const remember = <V>(map: Map<string, V>, key: string, value: V): void => {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > KEY_CACHE_MAX) map.delete(map.keys().next().value as string);
+};
+
+/** The body as text, or null when it is over the cap. Stops reading as soon as it is. */
+async function readCapped(req: Request, cap: number): Promise<string | null> {
+  if (Number(req.headers.get('content-length') ?? 0) > cap) return null;
+  if (!req.body) return '';
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > cap) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) { all.set(chunk, at); at += chunk.byteLength; }
+  return new TextDecoder().decode(all);
+}
 
 /** The bank link service says a bank's purchases changed: read them, keep the tab ones, and refresh the balance. */
 async function purchasesChanged(deps: Deps, linkItem: string): Promise<void> {
@@ -279,12 +321,25 @@ async function purchasesChanged(deps: Deps, linkItem: string): Promise<void> {
 }
 
 async function webhook(req: Request, deps: Deps): Promise<Response> {
-  const raw = await req.text();
+  // too big to be a real webhook: refused before it is read, hashed or parsed
+  const raw = await readCapped(req, WEBHOOK_MAX_BYTES);
+  if (raw === null) return reply(413, { error: 'Too large.' });
   const getKey = async (kid: string): Promise<WebhookKey | null> => {
     const had = keys.get(kid);
     if (had) return had;
-    const got = (await deps.plaid('/webhook_verification_key/get', { key_id: kid })).key as WebhookKey | undefined;
-    if (got && !got.expired_at) keys.set(kid, got);
+    const now = deps.now().getTime();
+    // a key id the service did not know a moment ago is not asked about again: a flood of made-up ids costs one call each
+    if ((unknownKeys.get(kid) ?? 0) > now) return null;
+    let got: WebhookKey | undefined;
+    try {
+      got = (await deps.plaid('/webhook_verification_key/get', { key_id: kid.slice(0, 200) })).key as WebhookKey | undefined;
+    } catch (err) {
+      // the service said no to this key id: remember that. Anything else (it is down) may be tried again.
+      if (err instanceof Refused && err.code) remember(unknownKeys, kid, now + UNKNOWN_KEY_MS);
+      throw err;
+    }
+    if (got && !got.expired_at) remember(keys, kid, got);
+    else remember(unknownKeys, kid, now + UNKNOWN_KEY_MS);
     return got ?? null;
   };
   if (!(await verifyWebhook(req.headers.get('Plaid-Verification'), raw, getKey, deps.now()))) return reply(401, { error: 'Not verified.' });
@@ -295,7 +350,7 @@ async function webhook(req: Request, deps: Deps): Promise<Response> {
 }
 
 /** Forgets the cached signing keys. For tests. */
-export const forgetKeys = (): void => keys.clear();
+export const forgetKeys = (): void => { keys.clear(); unknownKeys.clear(); };
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
