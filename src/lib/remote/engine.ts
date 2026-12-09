@@ -296,10 +296,11 @@ export function applyPulled(data: AppData, table: SyncTable, rows: Row[]): AppDa
  * seen, so the new fields would never arrive. Each step names the tables to
  * read again from the start.
  */
-export const ROW_LEVEL = 2;
+export const ROW_LEVEL = 3;
 const REREAD: SyncTable[][] = [
   ['occurrenceOverrides'], // 1: how a bill is being paid (another day, put off, payment plan)
   ['obligations', 'occurrenceOverrides'], // 2: running tabs on a bill; a late fee accepted for one due date
+  ['transactions'], // 3: when a card purchase was made
 ];
 
 /** Forgets what this device has seen of the tables that gained columns, so the next pull reads them in full. */

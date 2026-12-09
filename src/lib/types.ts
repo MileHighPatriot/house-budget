@@ -220,6 +220,8 @@ export interface Transaction extends Stamped {
   dedupeKey?: string;
   /** Imported rows only: which import it came in with ("2026-12-10 09:00, Checking"). */
   batch?: string;
+  /** Bank purchases only, when the bank gives it: the moment it was bought (a UTC instant). */
+  boughtAt?: string;
   /** I looked: this row is not a bill or paycheck the app tracks. */
   noMatch?: boolean;
 }

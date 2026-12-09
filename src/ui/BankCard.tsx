@@ -128,7 +128,7 @@ export function BankCard() {
           <ul className="list">
             {[...status.purchases.rows].reverse().map((p) => (
               <li key={p.id} className="row between" data-purchase={p.id}>
-                <span className="sub grow">{fmtDay(p.date)} · {p.description || 'no description'}{p.pending ? ' · pending' : ''}</span>
+                <span className="sub grow">{fmtDay(p.date)} · {p.description || 'no description'}{p.at ? ` · ${fmtInstant(p.at)}` : ''}{p.pending ? ' · pending' : ''}</span>
                 <span className="num">{fmt(p.cents)}</span>
               </li>
             ))}

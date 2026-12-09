@@ -1,17 +1,20 @@
 // Card purchases read from the connected bank. Only purchases that belong to
 // a spending tab are kept: one whose description holds a tab's match word and
-// whose day is in that tab's time. Everything else the bank reports is ignored,
-// so the list of entries does not fill up with rows nobody asked for.
+// whose day is in a week of that tab. Everything else the bank reports is
+// ignored, so the list of entries does not fill up with rows nobody asked for.
+//
+// The server does the same job when the bank link service tells it a bank has
+// news. Both use planBankRows and purchaseRecord from the function's own
+// logic file, so a purchase is the same entry whichever side saves it first.
 
 import { remove, upsert } from './actions';
 import type { BankPurchase, PurchaseFeed } from './bank';
 import { applyRules } from './csv';
 import { unmatch } from './match';
 import { autoLog, tabForText, wordTabs, type AutoLogged } from './tabCharges';
-import { BANK_BATCH, PENDING_BATCH, tabWeekOn } from './tabs';
+import { tabWeekOn } from './tabs';
 import type { AppData, ISODate, Obligation, Transaction } from './types';
-
-const isBankRow = (t: Transaction): boolean => t.batch === BANK_BATCH || t.batch === PENDING_BATCH;
+import { planBankRows, type StoredBankRow } from '../../supabase/functions/house-budget-bank/logic';
 
 /** The tab a purchase belongs to, or nothing when no tab counts it. */
 export function tabForPurchase(data: AppData, tabs: Obligation[], purchase: BankPurchase, today: ISODate): Obligation | undefined {
@@ -41,44 +44,26 @@ export interface Taken {
  */
 export function takePurchases(data: AppData, feed: PurchaseFeed, today: ISODate): Taken {
   const tabs = wordTabs(data);
-  const deleted = new Set(data.tombstones.filter((t) => t.collection === 'transactions').map((t) => t.id));
-  const reported = new Set(feed.rows.map((p) => p.id));
+  const stored: StoredBankRow[] = [
+    ...data.transactions.map((t) => ({ id: t.id, date: t.date, amountCents: t.amountCents, batch: t.batch, boughtAt: t.boughtAt })),
+    ...data.tombstones.filter((t) => t.collection === 'transactions').map((t) => ({ id: t.id, date: '', amountCents: 0, deleted: true })),
+  ];
+  const plan = planBankRows(feed, stored, (p) => {
+    const ob = tabForPurchase(data, tabs, p, today);
+    return ob && { categoryId: ob.categoryId ?? (applyRules(data.categoryRules, p.description) || undefined) };
+  });
   let next = data;
-  let added = 0, changed = 0, removed = 0;
-
-  for (const row of data.transactions) {
-    if (row.batch === PENDING_BATCH && row.date >= feed.since && !reported.has(row.id)) {
-      next = remove(next, 'transactions', row.id);
-      removed += 1;
-    }
+  for (const id of plan.remove) next = remove(next, 'transactions', id);
+  for (const { id, moved, ...patch } of plan.change) {
+    const had = next.transactions.find((t) => t.id === id);
+    if (!had) continue;
+    // the week or the amount changed: take it off its week so it is placed again
+    if (moved) next = unmatch(next, id);
+    next = upsert(next, 'transactions', { ...had, ...patch });
   }
-
-  for (const purchase of feed.rows) {
-    const batch = purchase.pending ? PENDING_BATCH : BANK_BATCH;
-    const had = next.transactions.find((t) => t.id === purchase.id);
-    if (had) {
-      if (!isBankRow(had)) continue;
-      const moved = had.date !== purchase.date || had.amountCents !== -purchase.cents;
-      if (!moved && had.batch === batch) continue;
-      // the week or the amount changed: take it off its week so it is placed again
-      if (moved) next = unmatch(next, had.id);
-      next = upsert(next, 'transactions', { ...had, date: purchase.date, amountCents: -purchase.cents, description: purchase.description, batch });
-      changed += 1;
-      continue;
-    }
-    if (deleted.has(purchase.id)) continue;
-    const ob = tabForPurchase(next, tabs, purchase, today);
-    if (!ob) continue;
-    const categoryId = ob.categoryId ?? (applyRules(data.categoryRules, purchase.description) || undefined);
-    next = upsert(next, 'transactions', {
-      id: purchase.id, date: purchase.date, amountCents: -purchase.cents, ...(categoryId ? { categoryId } : {}), note: '',
-      description: purchase.description, source: 'import', accountNickname: purchase.account, dedupeKey: `bank:${purchase.id}`, batch,
-    } as Transaction);
-    added += 1;
-  }
-
+  for (const record of plan.add) next = upsert(next, 'transactions', record as Transaction);
   const auto = autoLog(next, today);
-  return { data: auto.data, added, changed, removed, logged: auto.logged };
+  return { data: auto.data, added: plan.add.length, changed: plan.change.length, removed: plan.remove.length, logged: auto.logged };
 }
 
 /** Whether asking the bank for purchases is any use: a tab has to count them. */

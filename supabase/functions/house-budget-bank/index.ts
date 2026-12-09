@@ -1,34 +1,22 @@
 // House Budget's bank function. The only code that ever talks to the bank link
-// service (Plaid) or reads the bank_* tables.
-//
-// Who can call it: a signed-in member of a household, for their own household only.
-// What comes back: bank names, account labels with every digit masked, kinds,
-// balances and times, and (when asked) recent card purchases from the ticked
-// accounts. Never a token, never an id from the bank link service.
+// service (Plaid) or reads the bank_* tables. What it does is in serve.ts; this
+// file only supplies the real database, the real service and the real clock.
 //
 // Keys: PLAID_CLIENT_ID and PLAID_SECRET are function secrets, set in the
 // Supabase dashboard. They are not in this repo and never reach a browser.
+// PLAID_WEBHOOK_URL is optional: without it, webhooks are sent to this
+// function's own address.
+//
+// It is deployed with no sign-in check at the door, because the bank link
+// service's webhook has no sign-in. Every other request is checked in
+// serve.ts: a valid sign-in, and membership of a household.
 //
 // The project is shared with another app: this function reads and writes the
 // house_budget schema only.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import {
-  balanceCents, denverWall, dueForRefresh, maskDigits, PURCHASE_DAYS, shouldWrite, toPurchase, totalCents, uniquePurchases,
-  type Purchase, type ReportedAccount, type ReportedPurchase,
-} from './logic.ts';
-
-const cors = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
-const reply = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });
-
-class Refused extends Error {
-  constructor(public status: number, message: string) { super(message); }
-}
+import { maskDigits, weekKey, type TabRule } from './logic.ts';
+import { handle, Refused, type Deps, type KeptRow, type Store } from './serve.ts';
 
 function keyFrom(dictionary: string | undefined, legacy: string | undefined): string {
   try {
@@ -58,232 +46,150 @@ async function plaid(path: string, body: Record<string, unknown>): Promise<Recor
     body: JSON.stringify({ client_id, secret, ...body }),
   });
   const json = await res.json();
-  if (!res.ok) {
-    const err = new Refused(502, maskDigits(json.error_message ?? 'The bank link service said no.'));
-    (err as Refused & { code?: string }).code = String(json.error_code ?? '');
-    throw err;
-  }
+  if (!res.ok) throw new Refused(502, maskDigits(json.error_message ?? 'The bank link service said no.'), String(json.error_code ?? ''));
   return json;
 }
 
 const check = (error: { message: string } | null) => { if (error) throw new Refused(500, error.message); };
 
-/** Who is calling, and which household they belong to. */
-async function caller(req: Request): Promise<{ userId: string; householdId: string; db: Db }> {
-  const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
-  if (!token) throw new Refused(401, 'Sign in first.');
-  const { data, error } = await createClient(projectUrl, publicKey(), options).auth.getUser(token);
-  if (error || !data.user) throw new Refused(401, 'Sign in first.');
-  const db = createClient(projectUrl, serverKey(), options);
-  const found = await db.from('household_members').select('household_id').eq('user_id', data.user.id).limit(1);
-  check(found.error);
-  if (!found.data?.length) throw new Refused(403, 'This sign-in is not in a household.');
-  return { userId: data.user.id, householdId: found.data[0].household_id, db };
-}
-
-/** What the app is allowed to see. Our own row ids only. */
-async function status(db: Db, householdId: string) {
-  const [items, accounts, state] = await Promise.all([
-    db.from('bank_items').select('id, bank_name, needs_sign_in, created_at').eq('household_id', householdId).order('created_at'),
-    db.from('bank_accounts').select('id, item_id, label, kind, counts, last_cents, last_at').eq('household_id', householdId).order('label'),
-    db.from('bank_state').select('refreshed_at, last_error').eq('household_id', householdId).maybeSingle(),
-  ]);
-  check(items.error); check(accounts.error); check(state.error);
+function store(db: Db): Store {
+  const ITEM = 'id, access_token, needs_sign_in, bank_name, created_at';
   return {
-    banks: (items.data ?? []).map((item: Db) => ({
-      id: item.id, name: item.bank_name, needsSignIn: item.needs_sign_in,
-      accounts: (accounts.data ?? []).filter((a: Db) => a.item_id === item.id).map((a: Db) => ({
-        id: a.id, label: a.label, kind: a.kind, counts: a.counts, cents: a.last_cents, at: a.last_at,
-      })),
-    })),
-    refreshedAt: state.data?.refreshed_at ?? null,
-    lastError: state.data?.last_error ?? '',
+    async householdOf(userId) {
+      const found = await db.from('household_members').select('household_id').eq('user_id', userId).limit(1);
+      check(found.error);
+      return found.data?.[0]?.household_id ?? null;
+    },
+    async householdOfItem(linkItem) {
+      const found = await db.from('bank_items').select('household_id').eq('link_item', linkItem).limit(1);
+      check(found.error);
+      return found.data?.[0]?.household_id ?? null;
+    },
+    async items(householdId) {
+      const got = await db.from('bank_items').select(ITEM).eq('household_id', householdId).order('created_at');
+      check(got.error);
+      return got.data ?? [];
+    },
+    async item(householdId, id) {
+      if (typeof id !== 'string') return null;
+      const got = await db.from('bank_items').select(ITEM).eq('id', id).eq('household_id', householdId).maybeSingle();
+      check(got.error);
+      return got.data ?? null;
+    },
+    async addItem(row) {
+      const saved = await db.from('bank_items').insert(row).select(ITEM).single();
+      check(saved.error);
+      return saved.data;
+    },
+    async removeItem(id) { check((await db.from('bank_items').delete().eq('id', id)).error); },
+    async setNeedsSignIn(id, needs) { check((await db.from('bank_items').update({ needs_sign_in: needs }).eq('id', id)).error); },
+    async accounts(householdId) {
+      const got = await db.from('bank_accounts').select('id, item_id, link_account, label, kind, counts, last_cents, last_at').eq('household_id', householdId);
+      check(got.error);
+      return got.data ?? [];
+    },
+    // "counts" is left out, so a ticked account stays ticked
+    async saveAccount(row) { check((await db.from('bank_accounts').upsert(row, { onConflict: 'item_id,link_account' })).error); },
+    async setCounts(householdId, accountId, counts) {
+      check((await db.from('bank_accounts').update({ counts }).eq('id', accountId).eq('household_id', householdId)).error);
+    },
+    async state(householdId) {
+      const got = await db.from('bank_state').select('refreshed_at, last_error').eq('household_id', householdId).maybeSingle();
+      check(got.error);
+      return got.data ?? null;
+    },
+    async saveState(householdId, refreshedAt, lastError) {
+      check((await db.from('bank_state').upsert({ household_id: householdId, refreshed_at: refreshedAt, last_error: lastError })).error);
+    },
+    async appAccount(householdId, id) {
+      const got = await db.from('accounts').select('id, balance_cents, balance_as_of, updated_at')
+        .eq('id', id).eq('household_id', householdId).is('deleted_at', null).maybeSingle();
+      check(got.error);
+      return got.data ?? null;
+    },
+    async appAccountIds(householdId) {
+      const got = await db.from('accounts').select('id').eq('household_id', householdId).is('deleted_at', null);
+      check(got.error);
+      return (got.data ?? []).map((a: Db) => a.id);
+    },
+    async saveBalance(householdId, id, cents, asOf, stamp) {
+      check((await db.from('accounts')
+        .update({ balance_cents: cents, balance_as_of: asOf, updated_at: stamp, updated_by: null })
+        .eq('id', id).eq('household_id', householdId)).error);
+    },
+    async tabRules(householdId) {
+      const got = await db.from('obligations').select('id, category_id, match_words, schedule_date, start_date, tab_from')
+        .eq('household_id', householdId).is('deleted_at', null).eq('status', 'active').eq('schedule_type', 'weekly')
+        .not('tab_from', 'is', null).not('schedule_date', 'is', null);
+      check(got.error);
+      return (got.data ?? []).map((o: Db): TabRule => ({
+        id: o.id, categoryId: o.category_id, words: o.match_words ?? [], anchor: o.schedule_date, startDate: o.start_date, tabFrom: o.tab_from,
+      }));
+    },
+    async settledWeeks(householdId, billIds) {
+      if (!billIds.length) return [];
+      const got = await db.from('occurrence_overrides').select('obligation_id, due_date')
+        .eq('household_id', householdId).is('deleted_at', null).in('obligation_id', billIds).neq('status', 'unpaid');
+      check(got.error);
+      return (got.data ?? []).map((o: Db) => weekKey(o.obligation_id, o.due_date));
+    },
+    async keptRows(householdId, ids, since) {
+      const columns = 'id, entry_date, amount_cents, batch, bought_at, deleted_at, updated_at';
+      const [byId, pending] = await Promise.all([
+        ids.length ? db.from('transactions').select(columns).eq('household_id', householdId).in('id', ids) : Promise.resolve({ data: [], error: null }),
+        db.from('transactions').select(columns).eq('household_id', householdId).is('deleted_at', null).eq('batch', 'Bank, pending').gte('entry_date', since),
+      ]);
+      check(byId.error); check(pending.error);
+      const rows = new Map<string, KeptRow>();
+      for (const r of [...(byId.data ?? []), ...(pending.data ?? [])]) {
+        rows.set(r.id, {
+          id: r.id, date: r.entry_date, amountCents: Number(r.amount_cents), batch: r.batch, boughtAt: r.bought_at,
+          deleted: !!r.deleted_at, updatedAt: r.updated_at,
+        });
+      }
+      return [...rows.values()];
+    },
+    async addRows(householdId, rows, stamp) {
+      const made = rows.map((r) => ({
+        id: r.id, household_id: householdId, entry_date: r.date, amount_cents: r.amountCents, category_id: r.categoryId ?? null, note: r.note,
+        description: r.description, source: r.source, account_nickname: r.accountNickname, dedupe_key: r.dedupeKey, batch: r.batch,
+        bought_at: r.boughtAt ?? null, updated_at: stamp, updated_by: null, deleted_at: null,
+      }));
+      // a phone may have saved the same purchase a moment ago: its row stays
+      check((await db.from('transactions').upsert(made, { onConflict: 'id', ignoreDuplicates: true })).error);
+    },
+    async changeRow(householdId, id, patch, stamp) {
+      check((await db.from('transactions').update({
+        entry_date: patch.date, amount_cents: patch.amountCents, description: patch.description, batch: patch.batch,
+        ...(patch.boughtAt ? { bought_at: patch.boughtAt } : {}), updated_at: stamp, updated_by: null,
+      }).eq('id', id).eq('household_id', householdId).is('deleted_at', null)).error);
+    },
+    async removeRow(householdId, id, stamp) {
+      check((await db.from('transactions').update({ deleted_at: stamp, updated_at: stamp, updated_by: null })
+        .eq('id', id).eq('household_id', householdId).is('deleted_at', null)).error);
+    },
+    async dropMatch(householdId, rowId, stamp) {
+      check((await db.from('matches').update({ deleted_at: stamp, updated_at: stamp, updated_by: null })
+        .eq('row_id', rowId).eq('household_id', householdId).is('deleted_at', null)).error);
+    },
   };
 }
 
-/** Ask one bank for its balances and store them. */
-async function fetchItem(db: Db, item: Db, householdId: string): Promise<void> {
-  let reported: ReportedAccount[] & { account_id?: string }[];
-  try {
-    reported = (await plaid('/accounts/balance/get', { access_token: item.access_token })).accounts as typeof reported;
-  } catch (err) {
-    if ((err as { code?: string }).code === 'ITEM_LOGIN_REQUIRED') {
-      check((await db.from('bank_items').update({ needs_sign_in: true }).eq('id', item.id)).error);
-    }
-    throw err;
-  }
-  const now = new Date().toISOString();
-  for (const account of reported as (ReportedAccount & { account_id: string })[]) {
-    const row = {
-      item_id: item.id, household_id: householdId, link_account: account.account_id,
-      label: maskDigits(account.name), kind: maskDigits(account.subtype ?? account.type ?? ''),
-      last_cents: balanceCents(account), last_at: now,
-    };
-    // "counts" is left out, so a ticked account stays ticked
-    check((await db.from('bank_accounts').upsert(row, { onConflict: 'item_id,link_account' })).error);
-  }
-  if (item.needs_sign_in) check((await db.from('bank_items').update({ needs_sign_in: false }).eq('id', item.id)).error);
-}
+const deps: Deps = {
+  store: store(createClient(projectUrl, serverKey(), options)),
+  plaid,
+  async userOf(token) {
+    const { data, error } = await createClient(projectUrl, publicKey(), options).auth.getUser(token);
+    return error || !data.user ? null : data.user.id;
+  },
+  now: () => new Date(),
+  webhookUrl: Deno.env.get('PLAID_WEBHOOK_URL') || `${projectUrl}/functions/v1/house-budget-bank?action=webhook`,
+  background(work) {
+    // deno-lint-ignore no-explicit-any
+    const runtime = (globalThis as any).EdgeRuntime;
+    if (runtime?.waitUntil) runtime.waitUntil(work); else void work;
+  },
+  log: (line) => console.log(line),
+};
 
-/** Put the total of the ticked accounts into the app's balance, when it says something new. */
-async function applyTotal(db: Db, householdId: string, appAccountId: unknown): Promise<boolean> {
-  if (typeof appAccountId !== 'string') return false;
-  const ticked = await db.from('bank_accounts').select('counts, last_cents').eq('household_id', householdId);
-  check(ticked.error);
-  const total = totalCents((ticked.data ?? []).map((a: Db) => ({ counts: a.counts, cents: a.last_cents })));
-  if (total === null) return false;
-  const found = await db.from('accounts').select('id, balance_cents, balance_as_of, updated_at')
-    .eq('id', appAccountId).eq('household_id', householdId).is('deleted_at', null).maybeSingle();
-  check(found.error);
-  if (!found.data) return false;
-  const now = new Date();
-  const wall = denverWall(now);
-  if (!shouldWrite(Number(found.data.balance_cents), String(found.data.balance_as_of), total, wall)) return false;
-  // never older than the stored edit, or the database would keep the stored one
-  const stamp = new Date(Math.max(now.getTime(), Date.parse(found.data.updated_at) + 1)).toISOString();
-  check((await db.from('accounts')
-    .update({ balance_cents: total, balance_as_of: wall, updated_at: stamp, updated_by: null })
-    .eq('id', appAccountId).eq('household_id', householdId)).error);
-  return true;
-}
-
-async function refresh(db: Db, householdId: string, force: boolean): Promise<void> {
-  const state = await db.from('bank_state').select('refreshed_at').eq('household_id', householdId).maybeSingle();
-  check(state.error);
-  if (!dueForRefresh(state.data?.refreshed_at, new Date(), force)) return;
-  const items = await db.from('bank_items').select('id, access_token, needs_sign_in').eq('household_id', householdId);
-  check(items.error);
-  if (!items.data?.length) return;
-  const problems: string[] = [];
-  for (const item of items.data) {
-    try { await fetchItem(db, item, householdId); } catch (err) { problems.push(maskDigits((err as Error).message)); }
-  }
-  check((await db.from('bank_state').upsert({
-    household_id: householdId, refreshed_at: new Date().toISOString(), last_error: problems.join(' · '),
-  })).error);
-}
-
-/**
- * Recent money out of the ticked accounts, pending included. Nothing is stored
- * here: the app keeps the purchases it wants. Throws when a bank cannot be read,
- * so the app never takes a short list for the whole list.
- */
-async function purchases(db: Db, householdId: string): Promise<{ since: string; rows: Purchase[] }> {
-  const [items, accounts] = await Promise.all([
-    db.from('bank_items').select('id, access_token').eq('household_id', householdId),
-    db.from('bank_accounts').select('item_id, link_account, label').eq('household_id', householdId).eq('counts', true),
-  ]);
-  check(items.error); check(accounts.error);
-  const now = Date.now();
-  const day = 24 * 60 * 60 * 1000;
-  const since = denverWall(new Date(now - PURCHASE_DAYS * day)).slice(0, 10);
-  const until = denverWall(new Date(now + day)).slice(0, 10);
-  const found: Purchase[] = [];
-  for (const item of items.data ?? []) {
-    const mine = (accounts.data ?? []).filter((a: Db) => a.item_id === item.id);
-    if (!mine.length) continue;
-    const labels = new Map<string, string>(mine.map((a: Db) => [a.link_account, a.label]));
-    for (let offset = 0, total = 1; offset < total;) {
-      const page = await plaid('/transactions/get', {
-        access_token: item.access_token, start_date: since, end_date: until,
-        options: { account_ids: [...labels.keys()], count: 500, offset },
-      });
-      const list = (page.transactions ?? []) as ReportedPurchase[];
-      total = Number(page.total_transactions ?? 0);
-      for (const tx of list) {
-        const purchase = await toPurchase(householdId, tx, labels.get(String(tx.account_id)) ?? '');
-        if (purchase) found.push(purchase);
-      }
-      if (!list.length) break;
-      offset += list.length;
-    }
-  }
-  return { since, rows: uniquePurchases(found) };
-}
-
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
-  try {
-    if (req.method !== 'POST') throw new Refused(405, 'POST only.');
-    const { userId, householdId, db } = await caller(req);
-    const body = await req.json().catch(() => ({}));
-    let wrote = false;
-    let extra: Record<string, unknown> = {};
-
-    switch (body.action) {
-      case 'status':
-        break;
-
-      case 'link-token': {
-        // with a bank id: sign in again to a bank that is already connected
-        let access_token: string | undefined;
-        if (body.bankId) {
-          const item = await db.from('bank_items').select('access_token').eq('id', body.bankId).eq('household_id', householdId).maybeSingle();
-          check(item.error);
-          if (!item.data) throw new Refused(404, 'That bank is not connected.');
-          access_token = item.data.access_token;
-        }
-        const made = await plaid('/link/token/create', {
-          client_name: 'House Budget', language: 'en', country_codes: ['US'],
-          user: { client_user_id: householdId },
-          ...(access_token ? { access_token } : { products: ['transactions'] }),
-        });
-        return reply(200, { linkToken: made.link_token });
-      }
-
-      case 'connect': {
-        if (typeof body.publicToken !== 'string') throw new Refused(400, 'Nothing to connect.');
-        const got = await plaid('/item/public_token/exchange', { public_token: body.publicToken });
-        const saved = await db.from('bank_items').insert({
-          household_id: householdId, access_token: got.access_token, link_item: got.item_id,
-          bank_name: maskDigits(body.bankName).slice(0, 80), created_by: userId,
-        }).select('id, access_token, needs_sign_in').single();
-        check(saved.error);
-        await fetchItem(db, saved.data, householdId);
-        break;
-      }
-
-      case 'signed-in-again': {
-        const item = await db.from('bank_items').select('id, access_token, needs_sign_in').eq('id', body.bankId).eq('household_id', householdId).maybeSingle();
-        check(item.error);
-        if (!item.data) throw new Refused(404, 'That bank is not connected.');
-        await fetchItem(db, { ...item.data, needs_sign_in: true }, householdId);
-        wrote = await applyTotal(db, householdId, body.appAccountId);
-        break;
-      }
-
-      case 'set-counts': {
-        check((await db.from('bank_accounts').update({ counts: body.counts === true })
-          .eq('id', body.accountId).eq('household_id', householdId)).error);
-        wrote = await applyTotal(db, householdId, body.appAccountId);
-        break;
-      }
-
-      case 'refresh':
-        await refresh(db, householdId, body.force === true);
-        wrote = await applyTotal(db, householdId, body.appAccountId);
-        if (body.purchases === true) {
-          // a bank that will not give purchases must not stop the balance
-          try { extra = { purchases: await purchases(db, householdId) }; } catch (err) { extra = { purchaseError: maskDigits((err as Error).message) }; }
-        }
-        break;
-
-      case 'disconnect': {
-        const item = await db.from('bank_items').select('id, access_token').eq('id', body.bankId).eq('household_id', householdId).maybeSingle();
-        check(item.error);
-        if (!item.data) throw new Refused(404, 'That bank is not connected.');
-        // tell the bank link service to forget the connection, then forget it here
-        try { await plaid('/item/remove', { access_token: item.data.access_token }); } catch { /* already gone there */ }
-        check((await db.from('bank_items').delete().eq('id', item.data.id)).error);
-        break;
-      }
-
-      default:
-        throw new Refused(400, 'Unknown request.');
-    }
-    return reply(200, { ...(await status(db, householdId)), wrote, ...extra });
-  } catch (err) {
-    const status = err instanceof Refused ? err.status : 500;
-    return reply(status, { error: maskDigits((err as Error).message) });
-  }
-});
+Deno.serve((req) => handle(req, deps));

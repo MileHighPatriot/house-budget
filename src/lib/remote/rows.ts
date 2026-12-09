@@ -21,7 +21,9 @@ export interface Row {
 type Kind =
   | 'text' | 'int' | 'bool' | 'date' | 'uuid' | 'json' | 'list'
   /** Denver wall time, "YYYY-MM-DDTHH:mm". */
-  | 'wall';
+  | 'wall'
+  /** A moment in time: kept as UTC to the millisecond. */
+  | 'instant';
 /** [field in the app, column, kind, value to store when the field is unset and the column is required] */
 type Field = [string, string, Kind, unknown?];
 
@@ -106,7 +108,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
     fields: [
       ['date', 'entry_date', 'date'], ['amountCents', 'amount_cents', 'int'], ['categoryId', 'category_id', 'uuid'], ['note', 'note', 'text', ''],
       ['description', 'description', 'text'], ['source', 'source', 'text'], ['accountNickname', 'account_nickname', 'text'], ['dedupeKey', 'dedupe_key', 'text'],
-      ['batch', 'batch', 'text'], ['noMatch', 'no_match', 'bool'],
+      ['batch', 'batch', 'text'], ['noMatch', 'no_match', 'bool'], ['boughtAt', 'bought_at', 'instant'],
     ],
   },
   categories: {
@@ -205,6 +207,7 @@ export function fromRow(table: SyncTable, row: Row): FromRow {
     rec[key] =
       kind === 'wall' ? String(value).slice(0, 16)
       : kind === 'int' ? Number(value)
+      : kind === 'instant' ? toInstant(String(value))
       : value;
   }
   Object.assign(rec, spec.fromExtra?.(row));

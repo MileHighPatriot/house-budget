@@ -94,9 +94,9 @@ describe('rows', () => {
       expect(body, spec.name).toBeTruthy();
       const columns = new Set(body!.split('\n').map((line) => line.trim().split(' ')[0]));
       // columns added by later scripts
-      for (const later of ['supabase/sql/0003_bill_plans.sql', 'supabase/sql/0006_fee_accepted.sql', 'supabase/sql/0007_running_tab.sql']) {
+      for (const later of ['supabase/sql/0003_bill_plans.sql', 'supabase/sql/0006_fee_accepted.sql', 'supabase/sql/0007_running_tab.sql', 'supabase/sql/0008_bought_at.sql']) {
         const added = new RegExp(`alter table house_budget\\.${spec.name}\\n([\\s\\S]*?);`).exec(readFileSync(later, 'utf8'))?.[1] ?? '';
-        for (const m of added.matchAll(/add column ([a-z_]+)/g)) columns.add(m[1]);
+        for (const m of added.matchAll(/add column (?:if not exists )?([a-z_]+)/g)) columns.add(m[1]);
       }
       const sample = toRow(table, { id: 'x' } as Rec, 'h');
       for (const column of Object.keys(sample)) expect(columns.has(column), `${spec.name}.${column}`).toBe(true);

@@ -81,7 +81,9 @@ describe('when to fetch and when to write', () => {
     expect(dueForRefresh(now.toISOString(), now, true)).toBe(true);
   });
   test('the balance is written for a new amount or a new day, not otherwise', () => {
-    expect(shouldWrite(5000, '2026-12-01T08:00', 5000, '2026-12-01T15:00')).toBe(false);
+    expect(shouldWrite(5000, '2026-12-01T08:00', 5000, '2026-12-01T08:14')).toBe(false);
+    // the same amount still gets a fresh "as of" once it is a quarter of an hour old
+    expect(shouldWrite(5000, '2026-12-01T08:00', 5000, '2026-12-01T08:15')).toBe(true);
     expect(shouldWrite(5000, '2026-12-01T08:00', 4999, '2026-12-01T15:00')).toBe(true);
     expect(shouldWrite(5000, '2026-11-30T23:59:00', 5000, '2026-12-01T00:01')).toBe(true);
   });
@@ -91,6 +93,7 @@ describe('the server side keeps bank links out of reach', () => {
   const sql = readFileSync('supabase/sql/0002_bank_links.sql', 'utf8');
   const code = sql.split('\n').filter((line) => !line.trim().startsWith('--')).join('\n');
   const fn = readFileSync('supabase/functions/house-budget-bank/index.ts', 'utf8');
+  const serve = readFileSync('supabase/functions/house-budget-bank/serve.ts', 'utf8');
 
   test('the tables are locked: row level security on, no policy, nothing for signed-in people', () => {
     for (const table of ['bank_items', 'bank_accounts', 'bank_state']) {
@@ -111,12 +114,15 @@ describe('the server side keeps bank links out of reach', () => {
 
   test('the function answers with our own ids only, and holds no key', () => {
     // what the app is sent is built in one place: no token and no id from the bank link service in it
-    const answer = /async function status\([\s\S]*?\n}\n/.exec(fn)![0];
+    const answer = /async function status\([\s\S]*?\n}\n/.exec(serve)![0];
     expect(answer).not.toMatch(/access_token|link_item|link_account/);
     expect(fn).toContain("schema: 'house_budget'");
     expect(fn).not.toMatch(/\.schema\(/); // never reaches into another schema
     expect(fn).toMatch(/Deno\.env\.get\('PLAID_SECRET'\)/);
-    expect(fn).not.toMatch(/sb_secret_|eyJ[A-Za-z0-9_-]{20,}/);
+    expect(fn + serve).not.toMatch(/sb_secret_|eyJ[A-Za-z0-9_-]{20,}/);
+    // nothing is ever written to the log but the fixed lines in serve.ts
+    expect(fn.match(/console\.\w+\(/g)).toEqual(['console.log(']);
+    expect(serve).not.toMatch(/console\./);
   });
 
   test('the app holds no bank key and stores nothing from the bank link', () => {

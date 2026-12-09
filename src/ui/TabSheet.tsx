@@ -2,7 +2,7 @@ import { fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { fmt, toInput } from '../lib/money';
 import { occurrences, type Occurrence } from '../lib/schedule';
 import { addCharge, editCharge, removeCharge } from '../lib/tabCharges';
-import { carriedLine, tabLine, tabsNow, tabsOver, tabWeek, type TabCharge, type TabWeek } from '../lib/tabs';
+import { carriedLine, freshLine, tabLine, tabsNow, tabsOver, tabWeek, type TabCharge, type TabWeek } from '../lib/tabs';
 import type { ISODate, Obligation } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
 import { money, str, type FormSpec } from './Form';
@@ -163,6 +163,7 @@ export function TabAlerts() {
 export function TabCards() {
   const ctx = useApp();
   const tabs = tabsNow(ctx.data, ctx.today);
+  const fresh = freshLine(ctx.data, ctx.today);
   return (
     <>
       {tabs.map(({ obligation: ob, week }) => {
@@ -188,6 +189,7 @@ export function TabCards() {
               {carried || `Allowance ${fmt(week.allowanceCents)}`}
               {ob.tabRollover ? ' · leftover rolls over' : ' · leftover goes back'}
             </div>
+            {fresh && (ob.matchWords ?? []).some((w) => w.trim() !== '') && <div className="sub" data-testid="tab-fresh">{fresh}</div>}
             {week.charges.length > 0 && (
               <ul className="list" data-testid="tab-card-charges">
                 {week.charges.map((c) => (

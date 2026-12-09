@@ -13,7 +13,7 @@ import { safeToSpend } from '../src/lib/safeToSpend';
 import { occurrences, flagsFor } from '../src/lib/schedule';
 import { monthSpending, spendTotal } from '../src/lib/spending';
 import { addCharge, autoLog, editCharge, removeCharge } from '../src/lib/tabCharges';
-import { carriedLine, pendingCharges, tabLine, tabPeriod, tabsNow, tabsOver, tabWeek, tabWeekStart } from '../src/lib/tabs';
+import { carriedLine, freshLine, pendingCharges, tabLine, tabPeriod, tabsNow, tabsOver, tabWeek, tabWeekStart } from '../src/lib/tabs';
 import type { AppData, Obligation, Transaction } from '../src/lib/types';
 import { cents, seed } from './helpers';
 
@@ -125,19 +125,42 @@ describe('leftover', () => {
     expect(occ.amountCents).toBe(4200);
   });
 
-  it('takes an overspend off next week straight away, and never below zero', () => {
+  it('takes an overspend off next week straight away, and keeps what is still owed', () => {
     const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true });
     let d = charge(withBills(coffee), coffee, '2026-12-06', 38, '2026-12-08');
     expect(tabWeek(d, coffee.id, NEXT, '2026-12-08')).toMatchObject({ carriedInCents: -800, allowanceCents: 2200 });
-    expect(carriedLine(tabWeek(d, coffee.id, NEXT, '2026-12-08')!)).toBe('$30.00 less $8.00 over last week');
+    expect(carriedLine(tabWeek(d, coffee.id, NEXT, '2026-12-08')!)).toBe('$30.00 less $8.00 over from before');
     // the two weeks together stay on budget in the forecast
     const total = outsFor(d, '2026-12-08', coffee.id, FRI, '2026-12-17').reduce((s, o) => s + o.cents, 0);
     expect(total).toBe(6000);
     d = charge(d, coffee, '2026-12-07', 40, '2026-12-08');
     const next = tabWeek(d, coffee.id, NEXT, '2026-12-08')!;
     expect(next).toMatchObject({ carriedInCents: -4800, allowanceCents: 0, leftCents: 0 });
-    // what went past zero is not chased into the week after
-    expect(tabWeek(d, coffee.id, THIRD, '2026-12-08')).toMatchObject({ carriedInCents: 0, allowanceCents: 3000 });
+    // what went past zero comes off the week after too: 78 spent against 30 a week
+    expect(tabWeek(d, coffee.id, THIRD, '2026-12-08')).toMatchObject({ carriedInCents: -1800, allowanceCents: 1200 });
+    expect(tabWeek(d, coffee.id, addDays(THIRD, 7), '2026-12-08')).toMatchObject({ carriedInCents: 0, allowanceCents: 3000 });
+  });
+
+  it('carries an overspend bigger than a week in full, over two and three weeks', () => {
+    const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true });
+    const d = charge(withBills(coffee), coffee, '2026-12-06', 100, '2026-12-08');
+    const at = (start: string, today: string) => tabWeek(d, coffee.id, start, today)!;
+    for (const today of ['2026-12-08', '2027-01-20']) {
+      expect(at(FRI, today)).toMatchObject({ overCents: 7000, carriedOutCents: -7000 });
+      expect(at(NEXT, today)).toMatchObject({ carriedInCents: -7000, allowanceCents: 0, leftCents: 0, overCents: 0, carriedOutCents: -4000 });
+      expect(at(THIRD, today)).toMatchObject({ carriedInCents: -4000, allowanceCents: 0, carriedOutCents: -1000 });
+      expect(at(addDays(THIRD, 7), today)).toMatchObject({ carriedInCents: -1000, allowanceCents: 2000 });
+    }
+    // a later purchase in a week with nothing to spend is all over, and is carried on top
+    const more = charge(d, coffee, '2026-12-12', 5, '2026-12-12');
+    expect(tabWeek(more, coffee.id, NEXT, '2026-12-12')).toMatchObject({ allowanceCents: 0, overCents: 500, carriedOutCents: -4500 });
+    // five weeks of the bill still come to five weeks of its amount: the overspend is paid down, not lost
+    const total = outsFor(d, '2026-12-08', coffee.id, FRI, '2027-01-07').reduce((s, o) => s + o.cents, 0);
+    expect(total).toBe(5 * 3000);
+    // with leftover going back, nothing is carried at all
+    const back = weekly('Tea', 30, { tabFrom: FRI });
+    const b = charge(withBills(back), back, '2026-12-06', 100, '2026-12-08');
+    expect(tabWeek(b, back.id, NEXT, '2026-12-08')).toMatchObject({ carriedInCents: 0, allowanceCents: 3000 });
   });
 
   it('keeps a carried amount when the next week has no allowance of its own', () => {
@@ -469,5 +492,95 @@ describe('a week ahead', () => {
     const occ = occurrences(d, far, far, '2026-12-08').find((o) => o.obligationId === snacks.id)!;
     expect(occ).toMatchObject({ status: 'unpaid', amountCents: 4000, remainingCents: 4000 });
     expect(occ.payments).toEqual([{ date: far, cents: 4000 }]);
+  });
+});
+
+describe('a charge made on the day the balance was read', () => {
+  const snacks = weekly('Snacks', 40, { tabFrom: FRI });
+  const today = '2026-12-08';
+  // the balance was read at 10:00 in Denver, which is 17:00 UTC
+  const at = (data: AppData, cents = data.accounts[0].balanceCents): AppData =>
+    ({ ...data, accounts: [{ ...data.accounts[0], balanceAsOf: '2026-12-08T10:00', balanceCents: cents }] });
+  const bought = (boughtAt?: string): Transaction => ({ ...bankRow('2026-12-08', 15, 'CORNER SHOP'), ...(boughtAt ? { boughtAt } : {}) });
+  const on = (row: Transaction): AppData =>
+    confirmMatch({ ...withBills(snacks), transactions: [row] }, row.id, { type: 'bill', obligationId: snacks.id, dueDate: FRI });
+  const end = (data: AppData) => forecast(data, today).at(-1)!.balanceCents;
+  const none = at(withBills(snacks));
+
+  it('bought after the balance was read: it comes out once, on top of what is left', () => {
+    const d = at(on(bought('2026-12-08T19:30:00.000Z'))); // 12:30 in Denver
+    expect(pendingCharges(d, today).map((p) => p.charge.cents)).toEqual([1500]);
+    const outs = outsFor(d, today, snacks.id, '2026-12-01', '2026-12-10');
+    expect(outs).toHaveLength(2);
+    expect(outs).toEqual(expect.arrayContaining([
+      { date: today, cents: 2500, label: 'Snacks (rest)' }, { date: today, cents: 1500, label: 'Snacks (spent)' },
+    ]));
+    // the balance has not dropped yet, so the week still takes its whole amount: nothing lost, nothing twice
+    expect(end(d)).toBe(end(none));
+    // once the balance is read again, later that day, it is in the balance and no longer an outflow
+    const later: AppData = { ...d, accounts: [{ ...d.accounts[0], balanceAsOf: '2026-12-08T13:00', balanceCents: d.accounts[0].balanceCents - 1500 }] };
+    expect(pendingCharges(later, today)).toEqual([]);
+    expect(end(later)).toBe(end(none));
+    expect(safeToSpend(later, today).cents).toBe(safeToSpend(none, today).cents);
+  });
+
+  it('bought before the balance was read: it is in the balance and is not taken out again', () => {
+    const d = at(on(bought('2026-12-08T10:36:00.000Z')), none.accounts[0].balanceCents - 1500); // 3:36 in the morning in Denver
+    expect(pendingCharges(d, today)).toEqual([]);
+    expect(outsFor(d, today, snacks.id, '2026-12-01', '2026-12-10')).toEqual([{ date: today, cents: 2500, label: 'Snacks (rest)' }]);
+    expect(end(d)).toBe(end(none));
+    expect(safeToSpend(d, today).cents).toBe(safeToSpend(none, today).cents);
+    // bought the very minute the balance was read counts as in it
+    expect(pendingCharges(at(on(bought('2026-12-08T17:00:00.000Z'))), today)).toEqual([]);
+    expect(pendingCharges(at(on(bought('2026-12-08T17:01:00.000Z'))), today)).toHaveLength(1);
+  });
+
+  it('with no time, or only a date for a time, goes by the day alone', () => {
+    for (const row of [bought(), bought('2026-12-08T00:00:00Z'), bought('2026-12-08T00:00:00.000Z'), bought('not a time')]) {
+      expect(pendingCharges(at(on(row)), today)).toEqual([]);
+    }
+    // a typed charge has no time either
+    expect(pendingCharges(at(charge(withBills(snacks), snacks, '2026-12-08', 15, today)), today)).toEqual([]);
+    // the day still decides on any other day, whatever the time says
+    const dayBefore: Transaction = { ...bought('2026-12-08T23:00:00.000Z'), date: '2026-12-07' };
+    expect(pendingCharges(at(on(dayBefore)), today)).toEqual([]);
+    const dayAfter = at(on({ ...bought('2026-12-08T10:00:00.000Z'), date: '2026-12-09' }));
+    expect(pendingCharges(dayAfter, '2026-12-09')).toHaveLength(1);
+  });
+
+  it('keeps the time through the database row and back', () => {
+    const row = bought('2026-12-08T19:30:00.000Z');
+    const stored = toRow('transactions', row as never, 'household');
+    expect(stored.bought_at).toBe('2026-12-08T19:30:00.000Z');
+    const back = fromRow('transactions', { ...stored, bought_at: '2026-12-08T19:30:00+00:00', server_updated_at: 'x', updated_at: '2026-12-08T20:00:00Z' } as unknown as Row).record!;
+    expect(back.boughtAt).toBe('2026-12-08T19:30:00.000Z');
+    expect(toRow('transactions', bought() as never, 'household').bought_at).toBeNull();
+    expect(ROW_LEVEL).toBe(3);
+  });
+});
+
+describe('the line that says how fresh the bank data is', () => {
+  const base = withBills(weekly('Snacks', 40, { tabFrom: FRI, matchWords: ['CORNER SHOP'] }));
+  const bankWrote = (asOf: string): AppData => ({ ...base, accounts: [{ ...base.accounts[0], balanceAsOf: asOf, updatedBy: undefined }] });
+  const withRows = (data: AppData, ...rows: Transaction[]): AppData => ({ ...data, transactions: rows });
+  const fromBank = (date: string, batch: string): Transaction => ({ ...bankRow(date, 5, 'CORNER SHOP'), batch });
+
+  it('says when the bank was checked and the newest purchase seen', () => {
+    const d = withRows(bankWrote('2026-12-09T08:27'), fromBank('2026-12-05', 'Bank'), fromBank('2026-12-08', 'Bank, pending'), fromBank('2026-12-07', 'Bank'));
+    expect(freshLine(d, '2026-12-09')).toBe('Bank checked 8:27 AM, newest purchase seen Dec 8');
+    expect(freshLine(bankWrote('2026-12-09T12:05'), '2026-12-09')).toBe('Bank checked 12:05 PM');
+    expect(freshLine(bankWrote('2026-12-09T00:09'), '2026-12-09')).toBe('Bank checked 12:09 AM');
+    // checked on an earlier day: the day is named
+    expect(freshLine(bankWrote('2026-12-08T17:40'), '2026-12-09')).toBe('Bank checked Dec 8, 5:40 PM');
+  });
+
+  it('leaves out the half it does not know', () => {
+    // a balance typed in by hand says nothing about the bank
+    const typed: AppData = { ...base, accounts: [{ ...base.accounts[0], balanceAsOf: '2026-12-09T08:27', updatedBy: 'device-1' }] };
+    expect(freshLine(typed, '2026-12-09')).toBe('');
+    expect(freshLine(withRows(typed, fromBank('2026-12-08', 'Bank')), '2026-12-09')).toBe('Newest purchase seen Dec 8');
+    // rows from a bank file, or typed in, are not purchases the bank reported
+    expect(freshLine(withRows(typed, bankRow('2026-12-08', 5, 'CORNER SHOP'), { id: randomId(), date: '2026-12-08', amountCents: -500, note: '' }), '2026-12-09')).toBe('');
+    expect(freshLine({ ...base, accounts: [] }, '2026-12-09')).toBe('');
   });
 });

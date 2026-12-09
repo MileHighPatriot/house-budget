@@ -3,14 +3,13 @@
 // a part payment is. tabWeeks() is the only place the tab math lives: the Due
 // line, the forecast, the month totals and the Home alert all read it.
 
-import { addDays, diffDays } from './dates';
+import { addDays, diffDays, fmtDay, nowLocal } from './dates';
 import { fmt } from './money';
 import { amountOn, linkKey, links, type Link } from './schedule';
 import type { Account, AppData, ISODate, Obligation, Transaction } from './types';
+import { BANK_BATCH, PENDING_BATCH } from '../../supabase/functions/house-budget-bank/logic';
 
-/** How a purchase read from the bank is marked: posted, or still pending. */
-export const BANK_BATCH = 'Bank';
-export const PENDING_BATCH = 'Bank, pending';
+export { BANK_BATCH, PENDING_BATCH };
 
 export interface TabCharge {
   /** The entry's id. */
@@ -35,7 +34,7 @@ export interface TabWeek {
   end: ISODate;
   /** The week's own amount, before anything carried. */
   baseCents: number;
-  /** Carried from the week before: above zero is left over, below zero is an overspend taken off. */
+  /** Carried from the week before: above zero is left over, below zero is an overspend still to pay down. */
   carriedInCents: number;
   /** What there is to spend this week: the amount plus what was carried, never below zero. */
   allowanceCents: number;
@@ -66,15 +65,25 @@ export function firstTabWeek(ob: Obligation): ISODate {
   return from > firstDue ? from : firstDue;
 }
 
+/** A time the bank gave with no real clock time in it (midnight UTC) says nothing about when. */
+const realTime = (instant: string | undefined): instant is string =>
+  !!instant && !Number.isNaN(Date.parse(instant)) && !/T00:00(:00(\.0+)?)?(Z|[+-]00:?00)$/.test(instant);
+
 /**
- * Whether a charge is already in the balance the forecast starts from: it is
- * when it is dated on or before the day the balance was read. The balance
- * comes from the bank, which has a card purchase as soon as it is made, so a
- * charge is never also a planned outflow. Only a charge dated after a stale
- * balance still has to come out of it.
+ * Whether a charge is already in the balance the forecast starts from.
+ * A charge dated before the day the balance was read is; one dated after is
+ * not. On the same day it goes by the time the bank gave for the purchase,
+ * when there is one: bought at or before the balance was read, it is in it.
+ * With no time, it counts as in the balance: the bank holds a card purchase
+ * as soon as it is made, so the balance read that day usually has it.
  */
 export function chargeInBalance(row: Transaction, account: Account | undefined): boolean {
-  return !!account && row.date <= account.balanceAsOf.slice(0, 10);
+  if (!account) return false;
+  const asOf = account.balanceAsOf;
+  const day = asOf.slice(0, 10);
+  if (row.date !== day) return row.date < day;
+  if (!realTime(row.boughtAt) || asOf.length < 16) return true;
+  return nowLocal(new Date(row.boughtAt)) <= asOf.slice(0, 16);
 }
 
 const toCharge = (row: Transaction, account: Account | undefined): TabCharge => ({
@@ -92,7 +101,8 @@ const toCharge = (row: Transaction, account: Account | undefined): TabCharge => 
  *
  * Leftover goes back: nothing is carried. Leftover rolls over: once a week
  * has ended, what is left is added to the next week; going over is taken off
- * the next week as soon as it happens, so the two weeks together stay on budget.
+ * the next week as soon as it happens. An overspend bigger than a week's
+ * amount keeps coming off the weeks after it until it is paid down.
  */
 export function tabWeeks(
   data: AppData, ob: Obligation, today: ISODate, upTo: ISODate, matched: Map<string, Link> = links(data).bills,
@@ -113,7 +123,9 @@ export function tabWeeks(
     const leftCents = Math.max(0, allowanceCents - spentCents);
     const overCents = Math.max(0, spentCents - allowanceCents);
     const ended = today > end;
-    const carriedOutCents = !ob.tabRollover ? 0 : ended ? leftCents - overCents : overCents > 0 ? -overCents : 0;
+    // what the week is up or down by, with all of an earlier overspend still in it
+    const netCents = baseCents + carry - spentCents;
+    const carriedOutCents = !ob.tabRollover ? 0 : ended || netCents < 0 ? netCents : 0;
     out.set(start, {
       obligationId: ob.id, start, end, baseCents, carriedInCents: carry, allowanceCents, spentCents, leftCents, overCents,
       carriedOutCents, ended,
@@ -148,7 +160,7 @@ export function carriedLine(tab: TabWeek): string {
   if (tab.carriedInCents === 0) return '';
   return tab.carriedInCents > 0
     ? `${fmt(tab.baseCents)} + ${fmt(tab.carriedInCents)} carried`
-    : `${fmt(tab.baseCents)} less ${fmt(-tab.carriedInCents)} over last week`;
+    : `${fmt(tab.baseCents)} less ${fmt(-tab.carriedInCents)} over from before`;
 }
 
 export interface TabOver { obligationId: string; name: string; weekStart: ISODate; overCents: number }
@@ -197,4 +209,28 @@ export function tabsNow(data: AppData, today: ISODate): TabNow[] {
     const week = tabWeeks(data, ob, today, start, matched).get(start);
     return week ? [{ obligation: ob, week }] : [];
   });
+}
+
+/** "8:27 AM", or "Dec 8, 8:27 AM" when it was not today. */
+function fmtCheck(asOf: string, today: ISODate): string {
+  const [h, m] = asOf.slice(11, 16).split(':').map(Number);
+  const time = `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  return asOf.slice(0, 10) === today ? time : `${fmtDay(asOf.slice(0, 10))}, ${time}`;
+}
+
+/**
+ * "Bank checked 8:27 AM, newest purchase seen Dec 8".
+ * Bank checked: the balance's "as of" time, but only when the bank wrote it
+ * (a balance typed in by hand says nothing about the bank).
+ * Newest purchase seen: the latest day among the entries read from the bank.
+ * A half that is not known is left out; with neither, the line is empty.
+ */
+export function freshLine(data: AppData, today: ISODate): string {
+  const account = data.accounts[0];
+  const checked = account && !account.updatedBy && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(account.balanceAsOf)
+    ? `Bank checked ${fmtCheck(account.balanceAsOf, today)}` : '';
+  const newest = data.transactions.filter((t) => t.batch === BANK_BATCH || t.batch === PENDING_BATCH).map((t) => t.date).sort().at(-1);
+  const seen = newest ? `newest purchase seen ${fmtDay(newest)}` : '';
+  const line = [checked, seen].filter(Boolean).join(', ');
+  return line ? line[0].toUpperCase() + line.slice(1) : '';
 }

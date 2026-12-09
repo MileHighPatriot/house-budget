@@ -47,6 +47,8 @@ export interface BankPurchase {
   description: string;
   pending: boolean;
   account: string;
+  /** The moment it was bought, when the bank gives one. */
+  at?: string;
 }
 /** Every purchase since a day. A purchase missing from it is gone at the bank. */
 export interface PurchaseFeed { since: ISODate; rows: BankPurchase[] }
