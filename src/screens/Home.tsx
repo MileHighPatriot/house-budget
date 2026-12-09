@@ -13,7 +13,7 @@ import { safeToSpend } from '../lib/safeToSpend';
 import { splitDismissed, warnings } from '../lib/warnings';
 import { PayoffLine } from '../ui/PayoffCard';
 import { LateLine } from '../ui/LateCard';
-import { TabAlerts } from '../ui/TabSheet';
+import { TabAlerts, TabCards } from '../ui/TabSheet';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { LastSynced } from '../ui/SyncCards';
 import { balanceSpec, confirmSpec, nextPaydays } from '../ui/forms';
@@ -191,6 +191,7 @@ export function Home() {
         <ShortfallCard />
         <LateLine />
         <TabAlerts />
+        <TabCards />
         <PayoffLine />
         <WarningsCard />
 

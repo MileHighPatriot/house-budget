@@ -51,7 +51,7 @@ export function forecast(data: AppData, todayDate: ISODate): ForecastDay[] {
   // a bill due just past the horizon may be paid early, inside it
   const push = (day: ISODate, out: DayOut) => outsByDay.set(day, [...(outsByDay.get(day) ?? []), out]);
   for (const occ of occurrences(data, addDays(start, -800), addDays(end, 62), todayDate)) {
-    // A running tab: charges logged since the balance was read have left the account but are not in that balance yet.
+    // A spending tab: a charge dated after the balance was read is not in that balance yet. Any other charge is, and is never an outflow here.
     for (const charge of occ.included && occ.tab ? occ.tab.charges : []) {
       if (charge.inBalance || charge.date > end) continue;
       push(charge.date < start ? start : charge.date, {

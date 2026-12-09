@@ -22,7 +22,7 @@ const tabBill = (data: AppData, billId: string): Obligation | undefined => {
 /** Why a charge cannot be logged on a day, or nothing when it can. */
 export function chargeProblem(data: AppData, billId: string, input: ChargeInput, today: ISODate): string | null {
   const ob = tabBill(data, billId);
-  if (!ob) return 'This bill is not a running tab.';
+  if (!ob) return 'This bill is not a spending tab.';
   if (input.cents <= 0) return 'Amount: enter more than zero.';
   if (input.date > today) return 'Day: a charge cannot be in the future.';
   if (input.date < firstTabWeek(ob)) return `Day: the tab starts ${fmtDay(firstTabWeek(ob))}. Pick that day or later.`;

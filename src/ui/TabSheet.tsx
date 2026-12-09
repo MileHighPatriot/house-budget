@@ -2,7 +2,7 @@ import { fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { fmt, toInput } from '../lib/money';
 import { occurrences, type Occurrence } from '../lib/schedule';
 import { addCharge, editCharge, removeCharge } from '../lib/tabCharges';
-import { carriedLine, tabLine, tabsOver, tabWeek, type TabCharge, type TabWeek } from '../lib/tabs';
+import { carriedLine, tabLine, tabsNow, tabsOver, tabWeek, type TabCharge, type TabWeek } from '../lib/tabs';
 import type { ISODate, Obligation } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
 import { money, str, type FormSpec } from './Form';
@@ -48,7 +48,7 @@ function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart
   const { data, today } = ctx;
   const ob = data.obligations.find((o) => o.id === obligationId);
   const week = tabWeek(data, obligationId, weekStart, today);
-  if (!ob || !week) return <p className="note">This week is no longer a running tab.</p>;
+  if (!ob || !week) return <p className="note">This week is no longer a spending tab.</p>;
   const carried = carriedLine(week);
   const occ = occurrences(data, weekStart, weekStart, today).find((o) => o.obligationId === obligationId);
   const words = (ob.matchWords ?? []).filter((w) => w.trim() !== '');
@@ -90,8 +90,8 @@ function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart
       </ul>
       <p className="caption" data-testid="tab-help">
         {words.length > 0
-          ? `Card purchases with ${words.map((w) => `"${w}"`).join(' or ')} in the bank description are logged when you import a bank file. `
-          : 'To log card purchases from a bank file, add the store name under "Auto-log purchases from" on the bill. '}
+          ? `Card purchases with ${words.map((w) => `"${w}"`).join(' or ')} in the bank description are counted when you import a bank file. `
+          : 'To count card purchases from a bank file, add match words on the bill. '}
         {CASH_NOTE}{' '}
         {ob.tabRollover
           ? 'What is left when the week ends is added to next week. Going over is taken off next week.'
@@ -106,7 +106,7 @@ function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart
 }
 
 export const openTab = (ctx: Ctx, obligationId: string, weekStart: ISODate) =>
-  ctx.openSheet('Running tab', () => <TabSheet obligationId={obligationId} weekStart={weekStart} />);
+  ctx.openSheet('Spending tab', () => <TabSheet obligationId={obligationId} weekStart={weekStart} />);
 
 /** One week of a running tab on a list of bills: tap + to log a charge, the rest opens the week. */
 export function TabRow({ occ }: { occ: Occurrence }) {
@@ -156,5 +156,54 @@ export function TabAlerts() {
         </div>
       ))}
     </section>
+  );
+}
+
+/** One card per spending tab, for the week holding today: the allowance, what is spent and left, and each charge. */
+export function TabCards() {
+  const ctx = useApp();
+  const tabs = tabsNow(ctx.data, ctx.today);
+  return (
+    <>
+      {tabs.map(({ obligation: ob, week }) => {
+        const over = week.overCents > 0;
+        const percent = week.allowanceCents > 0 ? Math.min(100, Math.round((week.spentCents / week.allowanceCents) * 100)) : week.spentCents > 0 ? 100 : 0;
+        const carried = carriedLine(week);
+        return (
+          <section
+            key={ob.id} className="card tight" data-testid="tab-card" data-tab-card={ob.name} data-allowance={week.allowanceCents}
+            data-spent={week.spentCents} data-left={week.leftCents} data-over={week.overCents} data-carried={week.carriedInCents}
+          >
+            <div className="row between">
+              <div className="grow">
+                <div className="label">{ob.name} · {fmtDay(week.start)} to {fmtDay(week.end)}</div>
+                <div className={`mid${over ? ' neg' : ''}`} data-testid="tab-card-line">{tabLine(week)}</div>
+              </div>
+              <button type="button" className="btn" aria-label={`Add a ${ob.name} charge`} onClick={() => ctx.openForm(chargeSpec(ctx, ob, week))}>Add</button>
+            </div>
+            <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={`${ob.name} spent this week`}>
+              <i style={{ width: `${percent}%`, ...(over ? { background: 'var(--red-text)' } : {}) }} />
+            </div>
+            <div className="sub">
+              {carried || `Allowance ${fmt(week.allowanceCents)}`}
+              {ob.tabRollover ? ' · leftover rolls over' : ' · leftover goes back'}
+            </div>
+            {week.charges.length > 0 && (
+              <ul className="list" data-testid="tab-card-charges">
+                {week.charges.map((c) => (
+                  <li key={c.id} className="row between" data-charge={c.id}>
+                    <span className="sub grow">
+                      {fmtDay(c.date)} · {c.note && c.note !== ob.name ? c.note : c.fromBank ? 'card purchase' : 'typed in'}{c.fromBank ? ' · from bank' : ''}
+                    </span>
+                    <span className="num">{fmt(c.cents)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="btn ghost" onClick={() => openTab(ctx, ob.id, week.start)}>Open this week</button>
+          </section>
+        );
+      })}
+    </>
   );
 }

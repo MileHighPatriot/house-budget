@@ -213,12 +213,9 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       options: SCHEDULE_OPTIONS,
     },
     { key: 'first', label: 'A day it is due (it repeats from this day)', type: 'date', showIf: anchored },
-    { key: 'tab', label: 'Spent a little at a time (running tab)', type: 'toggle', showIf: (v) => v.sched === 'weekly' },
-    {
-      key: 'leftover', label: 'When the week ends', type: 'select', showIf: tabOn,
-      options: [{ value: 'back', label: 'Leftover goes back (stays in the account)' }, { value: 'roll', label: 'Leftover rolls over to next week' }],
-    },
-    { key: 'words', label: 'Auto-log purchases from (store names, comma separated)', type: 'text', optional: true, placeholder: 'CORNER SHOP', showIf: tabOn },
+    { key: 'tab', label: 'Spending tab', type: 'toggle', showIf: (v) => v.sched === 'weekly' },
+    { key: 'roll', label: 'Leftover rolls over', type: 'toggle', showIf: tabOn },
+    { key: 'words', label: 'Match words for card purchases (comma separated). Card purchases with these words are counted when a bank file is imported. Cash is not: add it by hand.', type: 'text', optional: true, placeholder: 'CORNER SHOP', showIf: tabOn },
     { key: 'day', label: 'Due day of the month', type: 'number', showIf: monthlyOrTwice },
     { key: 'day2', label: 'Second due day', type: 'number', showIf: (v) => v.sched === 'twice-monthly' },
     { key: 'date', label: 'Due date', type: 'date', showIf: (v) => v.sched === 'once' },
@@ -253,7 +250,7 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       notes: ob?.notes ?? '',
       words: (ob?.matchWords ?? []).join(', '),
       tab: !!ob?.tabFrom,
-      leftover: ob?.tabRollover ? 'roll' : 'back',
+      roll: ob?.tabRollover === true,
       tolCents: ob?.matchToleranceCents !== undefined ? toInput(ob.matchToleranceCents) : '',
       daysBefore: ob?.matchDaysBefore !== undefined ? String(ob.matchDaysBefore) : '',
       daysAfter: ob?.matchDaysAfter !== undefined ? String(ob.matchDaysAfter) : '',
@@ -302,8 +299,8 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
         ...(ob?.matchTolerancePct !== undefined ? { matchTolerancePct: ob.matchTolerancePct } : {}),
         ...(str(v.daysBefore) ? { matchDaysBefore: Math.abs(Number(str(v.daysBefore))) } : {}),
         ...(str(v.daysAfter) ? { matchDaysAfter: Math.abs(Number(str(v.daysAfter))) } : {}),
-        // a tab begins with the week it is switched on in: earlier weeks stay as they were
-        ...(tabOn(v) ? { tabFrom: ob?.tabFrom ?? ctx.today, ...(v.leftover === 'roll' ? { tabRollover: true } : {}) } : {}),
+        // a tab begins at the start of the week it is switched on in: earlier weeks stay as they were
+        ...(tabOn(v) ? { tabFrom: ob?.tabFrom ?? addDays(str(v.first), Math.floor(diffDays(ctx.today, str(v.first)) / 7) * 7), ...(v.roll === true ? { tabRollover: true } : {}) } : {}),
         notes: str(v.notes),
       };
       // purchases already imported from this tab's stores are logged straight away
@@ -373,7 +370,7 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
   return {
     title: `${occ.name}, due ${fmtDay(occ.dueDate)}`,
     note: occ.tab
-      ? 'This week is a running tab. Change its amount here. Marking it paid, skipped or paid elsewhere settles the week by hand and takes it off the tab.'
+      ? 'This week is a spending tab. Change its amount here. Marking it paid, skipped or paid elsewhere settles the week by hand and takes it off the tab.'
       : occ.confirmNote || undefined,
     fields: [
       {

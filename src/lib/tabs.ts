@@ -59,18 +59,14 @@ export function firstTabWeek(ob: Obligation): ISODate {
 }
 
 /**
- * Whether a charge is already in the balance the forecast starts from. Before
- * the day the balance was read: yes. After it: no. On that day, a bank row is
- * (the bank has it), and a typed charge is when it was typed before the
- * balance was read.
+ * Whether a charge is already in the balance the forecast starts from: it is
+ * when it is dated on or before the day the balance was read. The balance
+ * comes from the bank, which has a card purchase as soon as it is made, so a
+ * charge is never also a planned outflow. Only a charge dated after a stale
+ * balance still has to come out of it.
  */
 export function chargeInBalance(row: Transaction, account: Account | undefined): boolean {
-  if (!account) return false;
-  const asOf = account.balanceAsOf.slice(0, 10);
-  if (row.date !== asOf) return row.date < asOf;
-  if (row.source === 'import') return true;
-  const read = account.updatedAt;
-  return !!row.updatedAt && !!read && row.updatedAt <= read;
+  return !!account && row.date <= account.balanceAsOf.slice(0, 10);
 }
 
 const toCharge = (row: Transaction, account: Account | undefined): TabCharge => ({
@@ -170,4 +166,25 @@ export function pendingCharges(data: AppData, today: ISODate): { obligationId: s
     .filter((ob) => isTab(ob) && ob.includeInForecast)
     .flatMap((ob) => [...tabWeeks(data, ob, today, today, matched).values()].flatMap((w) =>
       w.charges.filter((c) => !c.inBalance).map((charge) => ({ obligationId: ob.id, name: ob.name, weekStart: w.start, charge }))));
+}
+
+/**
+ * The tab period a date falls in: start and end, allowance, carried in,
+ * spent, left, over, carried out, and the charges (each one's id is its
+ * transaction). The same thing as tabWeekOn, under the name the screens use.
+ */
+export const tabPeriod = (data: AppData, obligationId: string, date: ISODate, today: ISODate = date): TabWeek | undefined =>
+  tabWeekOn(data, obligationId, date, today);
+
+export interface TabNow { obligation: Obligation; week: TabWeek }
+
+/** Every tab in the forecast with the period holding today, in the bills' order. */
+export function tabsNow(data: AppData, today: ISODate): TabNow[] {
+  const matched = links(data).bills;
+  return data.obligations.flatMap((ob) => {
+    if (!isTab(ob) || !ob.includeInForecast) return [];
+    const start = tabWeekStart(ob, today);
+    const week = tabWeeks(data, ob, today, start, matched).get(start);
+    return week ? [{ obligation: ob, week }] : [];
+  });
 }
