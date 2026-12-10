@@ -4,7 +4,8 @@
 
 import { addDays } from './dates';
 import { asOfDate, forecast, horizonEnd } from './forecast';
-import { allPay, countsInForecast, occurrences } from './schedule';
+import { expandSplitParts } from './plan';
+import { allPay, countsInForecast, occurrences, type Payment } from './schedule';
 import type { AppData, ISODate, Owner, PayStatus } from './types';
 
 export interface GroupCheck {
@@ -71,7 +72,12 @@ export function paydayGroups(data: AppData, today: ISODate): PaydayGroup[] {
 
   for (const occ of occurrences(data, addDays(asOf, -800), addDays(end, 62), today)) {
     if (!countsInForecast(occ)) continue;
-    for (const p of occ.payments) {
+    // a split bill goes in as its payments, cut up in one place for every list
+    const parts = expandSplitParts(occ);
+    const pays: Payment[] = parts.length
+      ? parts.filter((p) => !p.done).map((p) => ({ date: p.date, cents: p.owedCents, part: { index: p.index, of: p.of } }))
+      : occ.payments;
+    for (const p of pays) {
       if (p.date > end) continue;
       // an unpaid bill from before the balance was read comes out on that first day, as in the forecast
       const day = p.date < asOf ? asOf : p.date;

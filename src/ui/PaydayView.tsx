@@ -1,6 +1,7 @@
 import { fmtDay, fmtWeekday } from '../lib/dates';
 import { fmt, fmtSigned } from '../lib/money';
 import { paydayGroups } from '../lib/paydayGroups';
+import { payLabel } from '../lib/plan';
 import { Estimate } from './bits';
 import { useApp } from './ctx';
 
@@ -43,9 +44,7 @@ export function PaydayView() {
                   <div className="grow">
                     <div className="item-name">{b.name}</div>
                     <div className="sub">
-                      {fmtDay(b.date)}
-                      {b.date !== b.dueDate ? ` · due ${fmtDay(b.dueDate)}` : ''}
-                      {b.part ? ` · payment ${b.part}` : ''}
+                      {payLabel(b.date, b.dueDate, b.part)}
                     </div>
                   </div>
                   <div className="amount">{fmt(b.cents)}</div>
