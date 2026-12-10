@@ -7,9 +7,10 @@ import {
 import { payWeekStart } from '../lib/estimate';
 import { horizonEnd } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
-import { flagsFor, nextOpenDue, occurrences, scheduleText, showDate, showDates, type Occurrence } from '../lib/schedule';
+import { flagsFor, nextOpenDue, occurrences, scheduleText, showDates, type Occurrence } from '../lib/schedule';
 import type { Obligation } from '../lib/types';
-import { BillRow, Confirm, Estimate } from '../ui/bits';
+import { splitRows, timelineGroups, timelineList } from '../lib/timeline';
+import { BillRow, Confirm, Estimate, PartRow } from '../ui/bits';
 import { useApp } from '../ui/ctx';
 import { billSpec, occurrenceSpec } from '../ui/forms';
 import { LateCard } from '../ui/LateCard';
@@ -106,35 +107,31 @@ function OpenItems({ open, pending }: { open: Occurrence[]; pending: Obligation[
   );
 }
 
-function Timeline({ list }: { list: Occurrence[] }) {
+function Timeline({ list, openOnly }: { list: Occurrence[]; openOnly: boolean }) {
   const { today } = useApp();
-  const groups = new Map<string, Occurrence[]>();
-  for (const o of list) {
-    // a bill with a plan is listed under the day it will be paid
-    const key = o.status === 'unpaid' && !o.tab && showDate(o) < today ? 'overdue' : payWeekStart(showDate(o));
-    groups.set(key, [...(groups.get(key) ?? []), o]);
-  }
-  const keys = [...groups.keys()].sort((a, b) => (a === 'overdue' ? -1 : b === 'overdue' ? 1 : a.localeCompare(b)));
-  if (keys.length === 0) return <p className="sub" style={{ padding: 12 }}>Nothing matches this filter.</p>;
+  const groups = timelineGroups(list, today, openOnly);
+  if (groups.length === 0) return <p className="sub" style={{ padding: 12 }}>Nothing matches this filter.</p>;
   // the same Friday-to-Thursday weeks as the Estimate tab
   const thisWeek = payWeekStart(today);
   return (
     <div data-testid="timeline">
-      {keys.map((key) => {
-        const rows = [...groups.get(key)!].sort((a, b) => showDate(a).localeCompare(showDate(b)));
-        // a running tab counts what is left to spend, not the whole week
-        const unpaid = rows.filter((o) => o.status === 'unpaid' && o.included).reduce((s, o) => s + (o.tab ? o.remainingCents : o.amountCents), 0);
+      {groups.map(({ key, rows, unpaidCents }) => {
         const title =
           key === 'overdue' ? 'Overdue' : `${key === thisWeek ? 'This week' : `Week of ${fmtDay(key)}`} · ${fmtDay(key)} to ${fmtDay(addDays(key, 6))}`;
         return (
-          <section key={key}>
+          <section key={key} data-week={key} data-unpaid={unpaidCents}>
             <div className="week row between">
               <span>{title}</span>
-              <span className="num">{unpaid > 0 ? `${fmt(unpaid)} unpaid` : ''}</span>
+              <span className="num">{unpaidCents > 0 ? `${fmt(unpaidCents)} unpaid` : ''}</span>
             </div>
             <div className="card tight">
               <ul className="list">
-                {rows.map((o) => <BillRow key={o.obligationId + o.dueDate} occ={o} showNote />)}
+                {rows.map((r) => {
+                  if (!r.part) return <BillRow key={r.key} occ={r.occ} showNote />;
+                  // the notes and the bill's own flags go on its next payment only
+                  const lead = r.part.index === splitRows(r.occ).find((p) => !p.done)?.index;
+                  return <PartRow key={r.key} occ={r.occ} part={r.part} lead={lead} />;
+                })}
               </ul>
             </div>
           </section>
@@ -224,8 +221,7 @@ export function Due() {
   // Bills in the forecast, plus one-time items even while they are left out.
   const shown = all.filter((o) => o.status !== 'open' && (o.included || o.obligation.schedule.type === 'once') && matches(o));
   const end = horizonEnd(data, today);
-  // a tab week stays listed until its last day has passed, whatever day of the week it starts on
-  const timeline = shown.filter((o) => showDate(o) <= end && (showDate(o) >= payWeekStart(today) || o.status === 'unpaid' || (!!o.tab && !o.tab.ended)));
+  const timeline = timelineList(shown, end, today);
 
   return (
     <div className="grid two">
@@ -280,7 +276,7 @@ export function Due() {
           ))}
           <button type="button" className="btn ghost" onClick={() => ctx.openQuick('bill')}>Add bill</button>
         </div>
-        {mode === 'timeline' ? <Timeline list={timeline} /> : mode === 'month' ? <Month list={shown} /> : <PaydayView />}
+        {mode === 'timeline' ? <Timeline list={timeline} openOnly={filter === 'unpaid' || filter === 'overdue'} /> : mode === 'month' ? <Month list={shown} /> : <PaydayView />}
       </div>
     </div>
   );

@@ -1,12 +1,12 @@
 import { useRef, type ReactNode } from 'react';
-import { setOccurrenceStatus } from '../lib/actions';
+import { setOccurrenceStatus, setPartPaid } from '../lib/actions';
 import { fmtDay, fmtWeekday } from '../lib/dates';
 import { GOAL_RULE, goalPlan, goalStatus, sortedGoals, type GoalState } from '../lib/goals';
 import { fmt } from '../lib/money';
 import { flagsFor, type Occurrence } from '../lib/schedule';
 import type { AmountStatus } from '../lib/types';
 import { useApp } from './ctx';
-import { planLine } from '../lib/plan';
+import { partLabel, planLine, type SplitPart } from '../lib/plan';
 import { occurrenceSpec } from './forms';
 import { openTargetMatch } from './MatchSheets';
 import { TabRow } from './TabSheet';
@@ -42,8 +42,25 @@ const STATUS_TEXT: Record<string, string> = {
   paid: 'paid', 'paid-elsewhere': 'paid elsewhere', skipped: 'skipped', open: 'open item',
 };
 
-export function OccurrenceBadges({ occ }: { occ: Occurrence }) {
+/** With part set, the badges are for one payment of a split: its own paid or overdue state, and no plan line. */
+export function OccurrenceBadges({ occ, part }: { occ: Occurrence; part?: { done: boolean; overdue: boolean; lead: boolean } }) {
   const { today } = useApp();
+  if (part) {
+    const f = part.lead ? flagsFor(occ, today) : undefined;
+    return (
+      <div className="badges">
+        {part.done && <span className="badge badge-paid">paid</span>}
+        {part.overdue && <span className="badge badge-overdue">overdue</span>}
+        {f?.feeAccepted && <span className="badge badge-estimate" data-fee-accepted>fee accepted, in the amount</span>}
+        {f?.lateFeeLikely && <span className="badge badge-overdue">late fee likely +{fmt(f.lateFeeLikely.feeCents)}</span>}
+        {f?.lateFeeComing && (
+          <span className="badge badge-late">late fee after {fmtDay(f.lateFeeComing.date)} (+{fmt(f.lateFeeComing.feeCents)})</span>
+        )}
+        {f?.confirm && <Confirm />}
+        {f?.estimate && <Estimate />}
+      </div>
+    );
+  }
   const f = flagsFor(occ, today);
   const planned = occ.status === 'unpaid' ? planLine(occ) : '';
   const any = occ.extra || !!planned || f.overdue || f.feeAccepted || f.lateFeeComing || f.lateFeeLikely || f.confirm || f.estimate || occ.status !== 'unpaid' || occ.matchedRowIds.length > 0;
@@ -118,6 +135,43 @@ function PlainBillRow({ occ, showNote = false }: { occ: Occurrence; showNote?: b
       </div>
       <div className="amount">{amountText(occ)}</div>
       <button type="button" className="more" aria-label={`More for ${occ.name}, due ${fmtDay(occ.dueDate)}`} onClick={menu}>
+        ⋯
+      </button>
+    </li>
+  );
+}
+
+/** One payment of a split bill: tap the circle to mark that payment paid, or to take it back. */
+export function PartRow({ occ, part, lead }: { occ: Occurrence; part: SplitPart; lead: boolean }) {
+  const ctx = useApp();
+  const menu = () => ctx.openForm(occurrenceSpec(ctx, occ));
+  const press = useLongPress(menu);
+  const toggle = () =>
+    // a payment covered by matched rows is changed by unmatching, never by a blind toggle
+    part.done && !part.ticked
+      ? openTargetMatch(ctx, { type: 'bill', obligationId: occ.obligationId, dueDate: occ.dueDate })
+      : ctx.update((d) => setPartPaid(d, occ.obligationId, occ.dueDate, part.index - 1, !part.ticked, ctx.today));
+  const which = `${occ.name}, payment ${part.index} of ${part.of}, due ${fmtDay(occ.dueDate)}`;
+  return (
+    <li
+      className="row" data-bill={occ.name} data-due={occ.dueDate} data-pay-part={part.index} data-of={part.of} data-date={part.date}
+      data-status={part.done ? 'paid' : 'unpaid'} data-cents={part.done ? part.amountCents : part.owedCents}
+    >
+      <button type="button" className="check" aria-pressed={part.done} onClick={toggle} aria-label={`${which}: ${part.done ? 'mark unpaid' : 'mark paid'}`}>
+        <span>✓</span>
+      </button>
+      <div className={`grow${occ.included ? '' : ' dim'}`} {...press} style={{ touchAction: 'pan-y', userSelect: 'none', WebkitUserSelect: 'none' }}>
+        <div className="item-name">{occ.name}</div>
+        <div className="sub" data-testid="part-label">
+          {partLabel(part)}
+          {occ.included ? '' : ' · not in forecast'}
+        </div>
+        <OccurrenceBadges occ={occ} part={{ done: part.done, overdue: !part.done && part.date < ctx.today, lead }} />
+        {lead && occ.confirmNote && <div className="sub">{occ.confirmNote}</div>}
+        {lead && occ.plan?.note && <div className="sub">{occ.plan.note}</div>}
+      </div>
+      <div className="amount">{fmt(part.done ? part.amountCents : part.owedCents)}</div>
+      <button type="button" className="more" aria-label={`More for ${which}`} onClick={menu}>
         ⋯
       </button>
     </li>
