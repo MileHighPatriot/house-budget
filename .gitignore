@@ -30,3 +30,6 @@ certs/
 
 # Supabase tool working files
 supabase/.temp/
+
+# the mission control mockup, built as one file
+dist-mockup/

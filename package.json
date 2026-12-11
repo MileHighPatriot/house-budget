@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:rls": "node --env-file=.env scripts/rls-test.mjs",
-    "scrub": "node scripts/scrub-scan.mjs"
+    "scrub": "node scripts/scrub-scan.mjs",
+    "mockup": "vite --open /mockup.html",
+    "mockup:build": "vite build --config vite.mockup.config.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
