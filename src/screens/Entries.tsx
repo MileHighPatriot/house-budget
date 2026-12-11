@@ -162,7 +162,7 @@ export function Entries() {
           </button>
         </div>
         {undo && (
-          <div className="banner card tight" data-testid="bulk-undo">
+          <div className="notice card tight" data-testid="bulk-undo">
             <div className="row between">
               <span className="grow">Last bulk change: {undo.label}</span>
               <button type="button" className="btn" onClick={() => { ctx.update((d) => undoBulk(d, undo.undo)); setUndo(null); ctx.toast('Undone'); }}>Undo</button>
