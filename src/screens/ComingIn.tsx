@@ -359,12 +359,14 @@ export function ComingIn() {
   const archived = data.streams.filter((s) => s.archived);
   // one chart per plain paycheck; a weekly check-and-tips pair shares the weeks card
   const plain = active.filter((s) => !s.role);
-  const hasWeeks = Boolean(loungeStreams(data).check);
+  // once the weekly check is archived its section goes too: what landed stays under History
+  const weeklyCheck = loungeStreams(data).check;
+  const weeklyOn = Boolean(weeklyCheck) && !weeklyCheck!.archived;
   const history = data.streams
     .flatMap((s) => payFor(data, s, addDays(today, FAR_BACK), addDays(today, -1)))
     .filter((p) => p.status !== 'expected')
     .sort((a, b) => b.landDate.localeCompare(a.landDate));
-  const lounge = loungeSpec(ctx);
+  const lounge = weeklyOn ? loungeSpec(ctx) : null;
   return (
     <div className="grid two">
       <div className="stack">
@@ -397,7 +399,7 @@ export function ComingIn() {
       </div>
       <div className="stack">
         {plain.map((s) => <PayChart key={s.id} stream={s} />)}
-        {hasWeeks && <LoungeCard />}
+        {weeklyOn && <LoungeCard />}
         <section className="card" data-testid="pay-history">
           <h2>History</h2>
           <ul className="list">
