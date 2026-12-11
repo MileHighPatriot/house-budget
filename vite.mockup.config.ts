@@ -39,7 +39,7 @@ export default defineConfig({
   build: {
     target: 'es2022', outDir: 'dist-mockup', modulePreload: false,
     // fonts and every chunk go inside the one file
-    assetsInlineLimit: 100000000,
+    assetsInlineLimit: 1e8,
     rollupOptions: { input: 'mockup.html', output: { inlineDynamicImports: true } },
   },
 });
