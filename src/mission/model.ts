@@ -1,20 +1,14 @@
-// Everything the mockup shows, worked out once. It only reads: the balance,
+// Everything the mission control pieces show, worked out once. It only reads: the balance,
 // the day-by-day forecast, the month totals and safe-to-spend all come from
 // the app's own functions, unchanged. The one thing set here is how far ahead
 // to look (to the end of the sixth month, where the app's Home looks 90 days).
 
-import { addDays, addMonths, diffDays, maxDate, monthEnd, monthKey, today as todayNow } from '../lib/dates';
-import { emptyData } from '../lib/empty';
+import { addDays, addMonths, diffDays, maxDate, monthEnd, monthKey } from '../lib/dates';
 import { asOfDate, forecast, monthSummary, type ForecastDay } from '../lib/forecast';
 import { goalStatus, sortedGoals, type GoalState } from '../lib/goals';
-import { fromRow, type Row } from '../lib/remote/rows';
 import { safeToSpend, type SafeToSpend } from '../lib/safeToSpend';
 import { allPay } from '../lib/schedule';
-import { COLLECTIONS, type AppData, type Goal, type ISODate } from '../lib/types';
-import { SAMPLE_TODAY, sampleData } from './sample';
-
-/** Rows as the database returns them, one list per table. Set at build time, only for a private preview. */
-declare const __MOCKUP_ROWS__: Record<string, Row[]> | undefined;
+import type { AppData, Goal, ISODate } from '../lib/types';
 
 export type Light = 'green' | 'amber' | 'red';
 /** 0 = below the cushion; 5 = a full comfort margin above it. */
@@ -42,7 +36,6 @@ export interface Move {
 }
 
 export interface Model {
-  source: 'sample' | 'household';
   today: ISODate;
   /** The first forecast day: today, or the balance's own date if that is later. */
   from: ISODate;
@@ -63,27 +56,6 @@ export interface Model {
   goals: { goal: Goal; state: GoalState }[];
 }
 
-/** Turns database rows into the app's data, with the app's own row reader. Deleted rows are dropped. */
-function fromRows(rows: Record<string, Row[]>): AppData {
-  const data = emptyData('mockup', new Date().toISOString());
-  const read = (table: Parameters<typeof fromRow>[0]) =>
-    (rows[table] ?? []).map((row) => fromRow(table, row).record).filter((rec) => rec !== null);
-  const lists = data as unknown as Record<string, unknown>;
-  for (const table of COLLECTIONS) lists[table] = read(table);
-  const [snapshot] = read('snapshot');
-  if (snapshot) data.snapshot = { ...data.snapshot, ...snapshot };
-  const [settings] = read('settings');
-  if (settings) data.settings = { ...data.settings, ...settings };
-  return data;
-}
-
-export function load(): { data: AppData; today: ISODate; source: Model['source'] } {
-  if (typeof __MOCKUP_ROWS__ !== 'undefined' && __MOCKUP_ROWS__) {
-    return { data: fromRows(__MOCKUP_ROWS__), today: todayNow(), source: 'household' };
-  }
-  return { data: sampleData(), today: SAMPLE_TODAY, source: 'sample' };
-}
-
 const FALLBACK_COMFORT = 100000;
 
 export function heatOf(day: ForecastDay, model: Pick<Model, 'cushionCents' | 'comfortCents'>): Heat {
@@ -92,7 +64,7 @@ export function heatOf(day: ForecastDay, model: Pick<Model, 'cushionCents' | 'co
   return Math.min(5, 1 + Math.floor((room / model.comfortCents) * 4)) as Heat;
 }
 
-export function build(data: AppData, today: ISODate, source: Model['source']): Model {
+export function build(data: AppData, today: ISODate): Model {
   const from = maxDate(today, asOfDate(data));
   const keys = Array.from({ length: 6 }, (_, i) => addMonths(monthKey(today), i));
   const end = monthEnd(keys[5]);
@@ -126,7 +98,7 @@ export function build(data: AppData, today: ISODate, source: Model['source']): M
 
   const account = data.accounts[0];
   return {
-    source, today, from, end,
+    today, from, end,
     account: { nickname: account.nickname, balanceCents: account.balanceCents, balanceAsOf: account.balanceAsOf },
     cushionCents, comfortCents,
     everyday: { on: data.settings.includeEveryday, dailyCents: data.settings.everydayDailyCents },

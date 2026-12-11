@@ -26,6 +26,8 @@ import type { FormSpec } from './ui/Form';
 import { FormSheet, QuickAdd, Sheet } from './ui/Sheet';
 import { ConflictList, ReminderBanner } from './ui/SyncCards';
 import { useSync } from './ui/useSync';
+import { Clock, Led, Tape, Ticker, useMission } from './mission/Mission';
+import type { AppData, ISODate } from './lib/types';
 
 const store = new Store(deviceStorage);
 const ready = store.init();
@@ -52,6 +54,38 @@ type SheetState =
   | { kind: 'quick'; tab: QuickTab }
   | { kind: 'custom'; title: string; render: () => ReactNode }
   | null;
+
+/** The top of every screen: where you are, how the data is doing, and what is coming up. */
+function Deck({ data, today, title, view, go, sync }: {
+  data: AppData; today: ISODate; title: string; view: View; go: (v: View) => void;
+  sync: { light: 'green' | 'amber' | 'red'; text: string };
+}) {
+  const model = useMission(data, today);
+  const short = model.days.find((d) => d.shortfall);
+  return (
+    <>
+      <header className="top">
+        <div className="top-row">
+          <span className="top-brand" aria-hidden="true">HOUSE BUDGET</span>
+          <h1>{title}</h1>
+          <button type="button" className="btn ghost" aria-current={view === 'goals' ? 'page' : undefined} onClick={() => go('goals')}>
+            Goals
+          </button>
+          <button type="button" className="btn ghost" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
+            Settings
+          </button>
+        </div>
+        <div className="top-status">
+          <span><Led light={sync.light} label="data" /> {sync.text}</span>
+          <span><Led light={short ? 'red' : 'green'} label="forecast" /> {short ? `Short ${short.date.slice(5).replace('-', '/')}` : 'No shortfall'}</span>
+          <Clock />
+        </div>
+      </header>
+      <Ticker model={model} onPick={() => go('due')} />
+      <Tape model={model} />
+    </>
+  );
+}
 
 export function App() {
   const data = useSyncExternalStore(store.subscribe, store.get);
@@ -204,15 +238,16 @@ export function App() {
 
   return (
     <AppCtx.Provider value={ctx}>
-      <header className="top">
-        <h1>{TITLES[view]}</h1>
-        <button type="button" className="btn ghost" aria-current={view === 'goals' ? 'page' : undefined} onClick={() => go('goals')}>
-          Goals
-        </button>
-        <button type="button" className="btn ghost" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
-          Settings
-        </button>
-      </header>
+      <Deck
+        data={ctx.data} today={today} title={TITLES[view]} view={view} go={go}
+        sync={
+          gate.kind !== 'ready' ? { light: 'amber', text: 'On this device' }
+          : held.length ? { light: 'red', text: 'Needs your choice' }
+          : gate.status.phase === 'offline' ? { light: 'amber', text: 'Offline' }
+          : gate.status.phase === 'error' ? { light: 'red', text: 'Sync problem' }
+          : { light: 'green', text: 'Synced' }
+        }
+      />
       <main className="main" data-view={view}>
         {syncLine && (
           <section className={`card tight ${held.length ? 'banner' : 'quiet'}`} role="status" data-testid="sync-status">

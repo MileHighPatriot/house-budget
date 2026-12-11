@@ -12,11 +12,11 @@ Chart.register(
 Chart.defaults.animation = false;
 Chart.defaults.responsive = true;
 Chart.defaults.maintainAspectRatio = false;
-Chart.defaults.font.family = "system-ui, -apple-system, 'Segoe UI', sans-serif";
-Chart.defaults.font.size = 11;
+Chart.defaults.font.family = "'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+Chart.defaults.font.size = 10.5;
 
 const NAMES = [
-  'surface', 'text', 'text-2', 'grid', 'axis', 'neutral', 'good', 'warning', 'critical',
+  'surface', 'text', 'text-2', 'grid', 'axis', 'neutral', 'good', 'warning', 'critical', 'accent',
   's1', 's2', 's3', 's4', 's5', 's6', 's7', 's8',
 ] as const;
 export type Colors = Record<(typeof NAMES)[number], string>;
