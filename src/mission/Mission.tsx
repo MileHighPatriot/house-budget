@@ -7,7 +7,7 @@ import { daysInMonth, diffDays, fmtDay, fmtWeekday, monthKey, monthStart, parts,
 import type { ForecastDay } from '../lib/forecast';
 import { fmt, fmtSigned, fmtWhole } from '../lib/money';
 import type { AppData, ISODate } from '../lib/types';
-import { build, heatOf, type Light, type Model } from './model';
+import { build, heatOf, refundWhatIf, withWhatIf, type Light, type Model } from './model';
 import './mission.css';
 
 const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -374,7 +374,12 @@ function DayPanel({ model, sel }: { model: Model; sel: ISODate }) {
 }
 
 /** The month lights, the chart, the heatmap and the picked day, working together. */
-export function MissionBoard({ model }: { model: Model }) {
+export function MissionBoard({ model: real }: { model: Model }) {
+  // The what-if lives only in this switch: it starts off on every load and is never stored.
+  const refund = useMemo(() => refundWhatIf(real), [real]);
+  const [whatIf, setWhatIf] = useState(false);
+  const on = whatIf && !!refund;
+  const model = useMemo(() => (on && refund ? withWhatIf(real, refund) : real), [real, refund, on]);
   const [sel, setSel] = useState<ISODate>(model.from);
   const [month, setMonth] = useState<string | null>(null);
   const pick = (date: ISODate) => {
@@ -388,7 +393,23 @@ export function MissionBoard({ model }: { model: Model }) {
     if (low) setSel(low.date);
   };
   return (
-    <div className="mc-board">
+    <div className={`mc-board${on ? ' whatif' : ''}`}>
+      {refund && (
+        <div className="mc-whatif" data-testid="mission-whatif">
+          <button type="button" className="switch" role="switch" aria-checked={on} onClick={() => setWhatIf(!on)}>
+            <span>
+              <span className="mc-whatif-tag">WHAT-IF</span>
+              Expected tax refund: {fmtWhole(refund.cents)} on {fmtDay(refund.date)}
+            </span>
+            <i />
+          </button>
+          <p className="mc-whatif-note" role="status">
+            {on
+              ? <><b>ESTIMATE, NOT YOUR REAL FORECAST.</b> The month lights, chart and heatmap below add a {fmtWhole(refund.cents)} refund that is not in your data. Nothing is saved. Switch off to see the real forecast.</>
+              : <>Off: this is the real forecast, exactly as the app computes it.</>}
+          </p>
+        </div>
+      )}
       <Months model={model} month={month} onMonth={pickMonth} />
       <Chart model={model} month={month} sel={sel} onPick={pick} onAll={() => setMonth(null)} />
       <div className="mc-side">
