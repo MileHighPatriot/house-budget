@@ -1,4 +1,4 @@
-// Everything the mission control pieces show, worked out once. It only reads: the balance,
+// Everything the six-months-ahead section shows, worked out once. It only reads: the balance,
 // the day-by-day forecast, the month totals and safe-to-spend all come from
 // the app's own functions, unchanged. The one thing set here is how far ahead
 // to look (to the end of the sixth month, where the app's Home looks 90 days).

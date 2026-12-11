@@ -3,7 +3,7 @@ import type { ChartConfiguration } from 'chart.js';
 import { addMonths, diffDays, fmtAsOf, fmtDay, fmtMonth, fmtMonthShort, fmtWeekday, monthEnd, monthKey } from '../lib/dates';
 import { firstShortfall, forecast, monthSummary, type ForecastDay } from '../lib/forecast';
 import { fmt, fmtWhole } from '../lib/money';
-import { BalanceChart, isBigBillDay } from '../ui/BalanceChart';
+import { Skyline } from '../ui/Skyline';
 import { Estimate, GoalBars } from '../ui/bits';
 import { alpha, ChartBox, type Colors } from '../ui/Chart';
 import { CategoryDonut } from '../ui/CategoryDonut';
@@ -12,6 +12,9 @@ import { averageIncome, averageSpending, monthSpending, spendTotal } from '../li
 import { groupSlices } from './GoingOut';
 import { lastMonth, monthBeforeStart, monthReview } from '../lib/monthReview';
 import { fmtFull } from '../lib/dates';
+
+const BIG_BILL_CENTS = 50000;
+const isBigBillDay = (d: ForecastDay) => d.outs.reduce((s, o) => s + o.cents, 0) >= BIG_BILL_CENTS;
 
 function DayDetail({ day, estimate }: { day: ForecastDay; estimate: boolean }) {
   return (
@@ -64,15 +67,11 @@ function BalanceCard() {
     <section className="card wide" data-testid="balance-chart">
       <h2>Projected {account.nickname} balance, {data.settings.horizonDays} days</h2>
       <div className="legend">
-        <span><i className="dot" style={{ background: 'var(--text)', height: 3 }} />Balance</span>
-        <span><i className="dot" style={{ background: 'var(--critical)', borderRadius: 5 }} />Shortfall day</span>
-        <span><i className="dot" style={{ background: 'var(--s3)', clipPath: 'polygon(50% 0, 100% 100%, 0 100%)', borderRadius: 0 }} />Payday</span>
-        <span><i className="dot" style={{ background: 'var(--s2)', borderRadius: 0 }} />Big bill ({fmtWhole(50000)}+)</span>
+        <span><i className="dot" style={{ background: 'var(--mh-snow)', height: 3 }} />Balance</span>
+        <span><i className="dot" style={{ background: 'var(--mh-orange)' }} />Below zero</span>
+        {data.settings.cushionCents > 0 && <span><i className="dot" style={{ background: 'var(--mh-granite-light)', height: 2 }} />Cushion</span>}
       </div>
-      <BalanceChart
-        days={days} startCents={account.balanceCents} cushionCents={data.settings.cushionCents}
-        onPick={(i) => setPicked(days[i]?.date ?? null)}
-      />
+      <Skyline days={days} cushionCents={data.settings.cushionCents} picked={day.date} onPick={setPicked} paydayLine />
       <p className="caption">Tap the chart to see a day’s ins and outs.</p>
       <DayDetail day={day} estimate={data.settings.everydayStatus === 'estimate'} />
       <p className="caption" data-testid="balance-summary">
