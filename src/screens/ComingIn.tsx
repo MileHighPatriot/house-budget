@@ -363,7 +363,8 @@ export function ComingIn() {
   const weeklyCheck = loungeStreams(data).check;
   const weeklyOn = Boolean(weeklyCheck) && !weeklyCheck!.archived;
   const history = data.streams
-    .flatMap((s) => payFor(data, s, addDays(today, FAR_BACK), addDays(today, -1)))
+    // an archived stream has no card of its own, so what landed today shows here right away
+    .flatMap((s) => payFor(data, s, addDays(today, FAR_BACK), s.archived ? today : addDays(today, -1)))
     .filter((p) => p.status !== 'expected')
     .sort((a, b) => b.landDate.localeCompare(a.landDate));
   const lounge = weeklyOn ? loungeSpec(ctx) : null;

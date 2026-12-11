@@ -4,6 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { forecast } from '../src/lib/forecast';
+import { allPay } from '../src/lib/schedule';
 import { archiveStream } from '../src/lib/streams';
 import { loungeStreams } from '../src/lib/split';
 import type { AppData } from '../src/lib/types';
@@ -36,5 +37,18 @@ describe('the weekly check section on In', () => {
     expect(html).toContain('data-testid="pay-history"');
     // archiving is what takes the future checks out of the forecast: this screen change adds nothing to that
     expect(forecast(done, TODAY)).not.toEqual(forecast(start, TODAY));
+  });
+
+  test('a last check that landed today shows in the history right after archiving', () => {
+    const start = seed();
+    const { check } = loungeStreams(start);
+    const next = allPay(start, TODAY, '2026-12-31').find((p) => p.streamId === check!.id)!;
+    const landed: AppData = {
+      ...start,
+      payOverrides: [...start.payOverrides, { id: 'last-check', streamId: check!.id, datedDate: next.datedDate, status: 'landed', actualCents: 12345, actualLandDate: TODAY }],
+    };
+    const history = (html: string): string => html.slice(html.indexOf('data-testid="pay-history"'));
+    expect(history(page(landed))).not.toContain('$123.45');
+    expect(history(page(archiveStream(landed, check!.id, TODAY)))).toContain('$123.45');
   });
 });
