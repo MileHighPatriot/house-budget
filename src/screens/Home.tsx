@@ -18,7 +18,6 @@ import { NeedsMatching } from '../ui/MatchSheets';
 import { ChargesSynced } from '../ui/ChargesSynced';
 import { LastSynced } from '../ui/SyncCards';
 import { balanceSpec, confirmSpec, nextPaydays } from '../ui/forms';
-import { MissionBoard, useMission } from '../mission/Mission';
 
 export function ShortfallCard() {
   const { data, today } = useApp();
@@ -170,10 +169,8 @@ export function Home() {
   const typicalIn = income.reduce((s, o) => s + o.cents, 0);
   const typicalOut = spendTotal(outgo);
   const basis = averageWindow(today);
-  const mission = useMission(data, today);
   return (
     <div className="grid two">
-      <div className="wide"><MissionBoard model={mission} /></div>
       <div className="stack">
         <SafeCard />
         <section className="card tight" data-testid="balance-card">

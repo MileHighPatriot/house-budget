@@ -30,7 +30,7 @@ export function BalanceChart({ days, startCents, cushionCents, mini = false, onP
         datasets: [
           {
             label: 'Projected balance', data: lead(startCents / 100, days.map(dollars)), order: 4,
-            borderColor: c.text, borderWidth: 1.5, stepped: true, pointRadius: 0, pointHitRadius: 14,
+            borderColor: c.s1, borderWidth: 2, stepped: true, pointRadius: 0, pointHitRadius: 14,
             fill: { target: { value: cushionCents / 100 }, above: 'transparent', below: alpha(c.critical, 0.16) },
           },
           {
@@ -55,7 +55,7 @@ export function BalanceChart({ days, startCents, cushionCents, mini = false, onP
           ...(cushionCents > 0
             ? [{
                 label: 'Cushion', data: lead(cushionCents / 100, days.map(() => cushionCents / 100)), order: 5,
-                borderColor: c.accent, borderWidth: 1.25, pointRadius: 0, pointHitRadius: 0,
+                borderColor: c.neutral, borderWidth: 1, borderDash: [4, 4], pointRadius: 0, pointHitRadius: 0,
               }]
             : []),
         ],

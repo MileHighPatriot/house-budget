@@ -64,7 +64,7 @@ function BalanceCard() {
     <section className="card wide" data-testid="balance-chart">
       <h2>Projected {account.nickname} balance, {data.settings.horizonDays} days</h2>
       <div className="legend">
-        <span><i className="dot" style={{ background: 'var(--text)', height: 3 }} />Balance</span>
+        <span><i className="dot" style={{ background: 'var(--s1)', height: 3 }} />Balance</span>
         <span><i className="dot" style={{ background: 'var(--critical)', borderRadius: 5 }} />Shortfall day</span>
         <span><i className="dot" style={{ background: 'var(--s3)', clipPath: 'polygon(50% 0, 100% 100%, 0 100%)', borderRadius: 0 }} />Payday</span>
         <span><i className="dot" style={{ background: 'var(--s2)', borderRadius: 0 }} />Big bill ({fmtWhole(50000)}+)</span>
@@ -131,8 +131,8 @@ function InOutCard() {
     data: {
       labels: rows.map((r) => (r.projected ? [r.label, 'projected'] : r.label)),
       datasets: [
-        { label: 'In', data: rows.map((r) => r.inCents / 100), borderRadius: 1, backgroundColor: rows.map((r) => (r.projected ? alpha(c.good, 0.45) : c.good)) },
-        { label: 'Out', data: rows.map((r) => r.outCents / 100), borderRadius: 1, backgroundColor: rows.map((r) => (r.projected ? alpha(c.s8, 0.45) : c.s8)) },
+        { label: 'In', data: rows.map((r) => r.inCents / 100), borderRadius: 4, backgroundColor: rows.map((r) => (r.projected ? alpha(c.s1, 0.5) : c.s1)) },
+        { label: 'Out', data: rows.map((r) => r.outCents / 100), borderRadius: 4, backgroundColor: rows.map((r) => (r.projected ? alpha(c.s2, 0.5) : c.s2)) },
       ],
     },
     options: {
@@ -150,8 +150,8 @@ function InOutCard() {
     <section className="card" data-testid="inout-chart">
       <h2>Monthly in vs out</h2>
       <div className="legend">
-        <span><i className="dot" style={{ background: 'var(--good)' }} />In</span>
-        <span><i className="dot" style={{ background: 'var(--s8)' }} />Out</span>
+        <span><i className="dot" style={{ background: 'var(--s1)' }} />In</span>
+        <span><i className="dot" style={{ background: 'var(--s2)' }} />Out</span>
         <span>Lighter bars are projected</span>
       </div>
       <ChartBox build={build} deps={[JSON.stringify(rows)]} height={240} label="Monthly money in versus money out" />

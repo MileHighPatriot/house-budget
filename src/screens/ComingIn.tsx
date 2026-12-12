@@ -89,8 +89,8 @@ function PayChart({ stream }: { stream: IncomeStream }) {
     data: {
       labels: rows.map((p) => fmtDay(p.datedDate)),
       datasets: [
-        { label: 'Expected', data: rows.map((p) => p.plannedCents / 100), backgroundColor: alpha(c.good, 0.4), borderRadius: 1 },
-        { label: 'Actual', data: rows.map((p) => (p.status === 'landed' ? p.cents / 100 : null)), backgroundColor: c.good, borderRadius: 1 },
+        { label: 'Expected', data: rows.map((p) => p.plannedCents / 100), backgroundColor: alpha(c.s1, 0.45), borderRadius: 4 },
+        { label: 'Actual', data: rows.map((p) => (p.status === 'landed' ? p.cents / 100 : null)), backgroundColor: c.s1, borderRadius: 4 },
       ],
     },
     options: barOptions(c),
@@ -99,8 +99,8 @@ function PayChart({ stream }: { stream: IncomeStream }) {
     <section className="card">
       <h2>{stream.label}: expected vs actual per check</h2>
       <div className="legend">
-        <span><i className="dot" style={{ background: 'var(--good)', opacity: 0.45 }} />Expected (planning amount)</span>
-        <span><i className="dot" style={{ background: 'var(--good)' }} />Actual</span>
+        <span><i className="dot" style={{ background: 'var(--s1)', opacity: 0.45 }} />Expected (planning amount)</span>
+        <span><i className="dot" style={{ background: 'var(--s1)' }} />Actual</span>
       </div>
       <ChartBox build={build} deps={[JSON.stringify(rows.map((p) => [p.plannedCents, p.cents, p.status]))]} height={220} label={`${stream.label}: expected versus actual per paycheck`} />
       <table className="data" data-testid="pay-table" data-stream={stream.label}>
@@ -287,8 +287,8 @@ function LoungeCard() {
           borderColor: c.neutral, borderWidth: 2, borderDash: [5, 4], pointRadius: 0,
         },
         { label: 'Check', data: rows.map((w) => (w.split ? w.split.checkCents / 100 : null)), backgroundColor: c.s3, stack: 'week', borderColor: c.surface, borderWidth: { top: 2 } },
-        { label: 'Tips', data: rows.map((w) => (w.split ? w.split.tipsCents / 100 : null)), backgroundColor: c.s4, stack: 'week', borderRadius: 1 },
-        { label: 'Combined', data: rows.map((w) => (w.split ? null : w.totalCents / 100)), backgroundColor: alpha(c.s3, 0.45), stack: 'week', borderRadius: 1 },
+        { label: 'Tips', data: rows.map((w) => (w.split ? w.split.tipsCents / 100 : null)), backgroundColor: c.s4, stack: 'week', borderRadius: 4 },
+        { label: 'Combined', data: rows.map((w) => (w.split ? null : w.totalCents / 100)), backgroundColor: alpha(c.s3, 0.45), stack: 'week', borderRadius: 4 },
       ],
     } as ChartConfiguration['data'],
     options: barOptions(c, true),

@@ -24,17 +24,6 @@ npm run preview           # serves dist/ at http://localhost:4173
 
 With no `.env` the app still runs, with no sign-in: everything stays on that device.
 
-## The look, and the demo page
-
-Every screen wears one dark "mission control" look: a ticker of upcoming bills and paychecks, a status tape (balance, safe to spend, lowest day ahead, next paycheck), and on Home the month lights, the day-by-day balance chart and the safety heatmap. These pieces live in `src/mission` and only read: every figure comes from the same forecast functions the rest of the app uses.
-
-```sh
-npm run mockup          # the whole app filled with a made-up household, to click through
-npm run mockup:build    # the same, as one file: dist-mockup/mockup.html
-```
-
-The demo page (`mockup.html`) is separate from the app, has no sign-in and never reaches the database. The app's own build does not include it.
-
 ## Test it
 
 ```sh
