@@ -50,7 +50,7 @@ export function LateCard() {
           <p className="sub">{view.none.map((n) => n.name).join(', ')}.</p>
         </details>
       )}
-      <p className="caption">Orange means the bill is planned for after its late date, or the late date has passed. Gold means seven days or fewer are left. Grey means the fee for that one month is accepted and already in the amount. Set a late day and fee on a bill from its edit form.</p>
+      <p className="caption">Red means the bill is planned for after its late date, or the late date has passed. Amber means seven days or fewer are left. Grey means the fee for that one month is accepted and already in the amount. Set a late day and fee on a bill from its edit form.</p>
     </section>
   );
 }

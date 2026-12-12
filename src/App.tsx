@@ -26,8 +26,7 @@ import type { FormSpec } from './ui/Form';
 import { FormSheet, QuickAdd, Sheet } from './ui/Sheet';
 import { ConflictList, ReminderBanner } from './ui/SyncCards';
 import { useSync } from './ui/useSync';
-import { Hero } from './ui/Hero';
-import { Ridge } from './ui/Ridge';
+import { Clock, Led, Tape, Ticker, useMission } from './mission/Mission';
 import type { AppData, ISODate } from './lib/types';
 
 const store = new Store(deviceStorage);
@@ -56,31 +55,35 @@ type SheetState =
   | { kind: 'custom'; title: string; render: () => ReactNode }
   | null;
 
-/** The top of every screen: the ridge, where you are, and on Home the one big number. */
-function Deck({ data, today, title, view, go, sync, onLog }: {
+/** The top of every screen: where you are, how the data is doing, and what is coming up. */
+function Deck({ data, today, title, view, go, sync }: {
   data: AppData; today: ISODate; title: string; view: View; go: (v: View) => void;
-  sync: { state: 'ok' | 'wait' | 'bad'; text: string }; onLog: () => void;
+  sync: { light: 'green' | 'amber' | 'red'; text: string };
 }) {
-  const home = view === 'home';
+  const model = useMission(data, today);
+  const short = model.days.find((d) => d.shortfall);
   return (
-    <header className="top" data-home={home || undefined}>
-      <Ridge />
-      <div className="top-row">
-        <h1>{title}</h1>
-        <span className="top-sync" data-testid="top-sync"><i className={`status-dot ${sync.state}`} aria-hidden="true" /> {sync.text}</span>
-        <button type="button" className="logit" data-testid="log-it" onClick={onLog}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          Log it
-        </button>
-        <button type="button" className="btn ghost" aria-current={view === 'goals' ? 'page' : undefined} onClick={() => go('goals')}>
-          Goals
-        </button>
-        <button type="button" className="btn ghost" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
-          Settings
-        </button>
-      </div>
-      {home && <Hero data={data} today={today} />}
-    </header>
+    <>
+      <header className="top">
+        <div className="top-row">
+          <span className="top-brand" aria-hidden="true">HOUSE BUDGET</span>
+          <h1>{title}</h1>
+          <button type="button" className="btn ghost" aria-current={view === 'goals' ? 'page' : undefined} onClick={() => go('goals')}>
+            Goals
+          </button>
+          <button type="button" className="btn ghost" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
+            Settings
+          </button>
+        </div>
+        <div className="top-status">
+          <span><Led light={sync.light} label="data" /> {sync.text}</span>
+          <span><Led light={short ? 'red' : 'green'} label="forecast" /> {short ? `Short ${short.date.slice(5).replace('-', '/')}` : 'No shortfall'}</span>
+          <Clock />
+        </div>
+      </header>
+      <Ticker model={model} onPick={() => go('due')} />
+      <Tape model={model} />
+    </>
   );
 }
 
@@ -240,13 +243,12 @@ export function App() {
       <Deck
         data={ctx.data} today={today} title={TITLES[view]} view={view} go={go}
         sync={
-          gate.kind !== 'ready' ? { state: 'wait', text: 'On this device' }
-          : held.length ? { state: 'bad', text: 'Needs your choice' }
-          : gate.status.phase === 'offline' ? { state: 'wait', text: 'Offline' }
-          : gate.status.phase === 'error' ? { state: 'bad', text: 'Sync problem' }
-          : { state: 'ok', text: 'Synced' }
+          gate.kind !== 'ready' ? { light: 'amber', text: 'On this device' }
+          : held.length ? { light: 'red', text: 'Needs your choice' }
+          : gate.status.phase === 'offline' ? { light: 'amber', text: 'Offline' }
+          : gate.status.phase === 'error' ? { light: 'red', text: 'Sync problem' }
+          : { light: 'green', text: 'Synced' }
         }
-        onLog={() => ctx.openQuick()}
       />
       <main className="main" data-view={view}>
         {syncLine && (
@@ -277,6 +279,7 @@ export function App() {
         {view === 'import' && <ImportCsv />}
         {view === 'entries' && <Entries />}
       </main>
+      <button type="button" className="fab" aria-label="Quick add" onClick={() => ctx.openQuick()}>+</button>
       <nav className="tabbar" aria-label="Sections">
         {TABS.map((t) => (
           <button key={t.view} type="button" className="tab" aria-current={view === t.view ? 'page' : undefined} onClick={() => go(t.view)}>

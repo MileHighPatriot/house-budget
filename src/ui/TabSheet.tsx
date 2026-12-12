@@ -50,7 +50,7 @@ export function releaseSpec(ctx: Ctx, ob: Obligation, suggestCents?: number): Fo
   const left = tipsLeft(ctx.data, ob.id, ctx.today);
   return {
     title: 'Use tips elsewhere',
-    note: `${fmt(left)} of tips in ${ob.name} is not spent. What you release goes back to Unallocated Funds. The week's own allowance is not touched. You can undo it.`,
+    note: `${fmt(left)} of tips in ${ob.name} is not spent. What you release goes back to safe to spend. The week's own allowance is not touched. You can undo it.`,
     fields: [
       { key: 'amount', label: 'Amount to release', type: 'money' },
       { key: 'note', label: 'Note', type: 'text', optional: true },
@@ -227,7 +227,7 @@ export function TabAlerts() {
 export function TabCards() {
   const ctx = useApp();
   const tabs = tabsNow(ctx.data, ctx.today);
-  const checkedAt = useSyncExternalStore(watchBankChecked, bankCheckedAt, bankCheckedAt);
+  const checkedAt = useSyncExternalStore(watchBankChecked, bankCheckedAt);
   const fresh = freshLine(ctx.data, ctx.today, checkedAt);
   return (
     <>

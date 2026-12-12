@@ -24,24 +24,16 @@ npm run preview           # serves dist/ at http://localhost:4173
 
 With no `.env` the app still runs, with no sign-in: everything stays on that device.
 
-## The look: Mile High
+## The look, and the demo page
 
-"Your money, drawn as the Rockies." One theme: navy cards on a night sky, snow text, granite lines, and one orange that always means "look here" (the accent, every warning and every shortfall).
-
-- **Tokens.** Every color, font, size, radius, space and shadow is a CSS custom property in `src/tokens.css`. Nothing else under `src` may name a color; a test fails if one does, and another checks the text and background pairs against WCAG AA.
-- **Ridge header.** A layered ridge across the top (`src/ui/Ridge.tsx`), with the one big number on it, labelled "Unallocated Funds". That is a label only: the figure is what `safeToSpend` returns (`src/ui/Hero.tsx`).
-- **Skyline.** The forecast balance drawn as a mountain range in plain SVG, with no chart library (`src/ui/Skyline.tsx`; the drawing math is the pure function in `src/lib/skyline.ts`). Zero is the ground line. A stretch below zero is a slim orange cut under it, capped at a fifth of the height, and the label always says the true low.
-- **Warnings.** Every warning on Home is its own card with an orange bar and the warning sign, the most urgent first. None is folded away. "+ Log it" is an outlined pill, so it never reads as a warning.
-- **Desktop.** From 1024px wide the tabs move to a navy sidebar and Home lays its cards out in columns. Phones keep the bottom tab bar.
-- **Fonts.** Barlow Condensed and Inter are bundled with the app, so they work offline.
-- **Six months ahead.** At the foot of Home: month lights, the same skyline over six months, a safety heatmap, and one what-if switch, off by default: an expected tax refund of $5,000 on March 15. While it is on, that section adds the money and says plainly that it shows an estimate. It is never stored and resets to off on every load.
-
-All of it only reads: every figure comes from the same forecast functions as before. Before and after screenshots, taken with made-up data, are in `docs/mile-high/`.
+Every screen wears one dark "mission control" look: a ticker of upcoming bills and paychecks, a status tape (balance, safe to spend, lowest day ahead, next paycheck), and on Home the month lights, the day-by-day balance chart and the safety heatmap. These pieces live in `src/mission` and only read: every figure comes from the same forecast functions the rest of the app uses.
 
 ```sh
 npm run mockup          # the whole app filled with a made-up household, to click through
 npm run mockup:build    # the same, as one file: dist-mockup/mockup.html
 ```
+
+Home also has one what-if switch, off by default: an expected tax refund of $5,000 on March 15. While it is on, the month lights, chart and heatmap add that money and say plainly that they show an estimate. It is never stored and resets to off on every load; the tape at the top always shows the real forecast.
 
 The demo page (`mockup.html`) is separate from the app, has no sign-in and never reaches the database. The app's own build does not include it.
 

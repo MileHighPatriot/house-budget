@@ -12,8 +12,8 @@ Chart.register(
 Chart.defaults.animation = false;
 Chart.defaults.responsive = true;
 Chart.defaults.maintainAspectRatio = false;
-Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
-Chart.defaults.font.size = 13;
+Chart.defaults.font.family = "'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
+Chart.defaults.font.size = 10.5;
 
 const NAMES = [
   'surface', 'text', 'text-2', 'grid', 'axis', 'neutral', 'good', 'warning', 'critical', 'accent',
@@ -21,11 +21,11 @@ const NAMES = [
 ] as const;
 export type Colors = Record<(typeof NAMES)[number], string>;
 
-/** Chart colors come from the tokens in tokens.css, so every color stays in one place. */
+/** Chart colors come from the page's CSS variables, so light and dark stay in one place. */
 export function readColors(): Colors {
   const style = getComputedStyle(document.documentElement);
   const out = {} as Colors;
-  for (const name of NAMES) out[name] = style.getPropertyValue(`--${name}`).trim();
+  for (const name of NAMES) out[name] = style.getPropertyValue(`--${name}`).trim() || '#888888';
   return out;
 }
 export const slotColor = (c: Colors, slot: string): string => (c as Record<string, string>)[slot] ?? c.neutral;
