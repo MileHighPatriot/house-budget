@@ -1,10 +1,13 @@
 import { autoLog, autoLogText } from '../lib/tabCharges';
 import { useMemo, useState } from 'react';
 import {
-  addRule, applyRules, buildRows, dateStyle, deleteLayout, duplicateLayout, guessMapping, importRows, isBlockedHeader,
+  addRule, buildRows, dateStyle, deleteLayout, duplicateLayout, guessMapping, importRows, isBlockedHeader,
   mappingProblem, previewRows, readTable, savedMapping, saveMapping, updateLayout, type PreviewRow, type Table,
 } from '../lib/csv';
+import { accountNames } from '../lib/bulk';
+import { categorizer } from '../lib/categorize';
 import { fmtDay, nowLocal } from '../lib/dates';
+import { parsePasted } from '../lib/paste';
 import { suggest } from '../lib/match';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { fmt } from '../lib/money';
@@ -113,8 +116,11 @@ function SavedLayouts() {
 export function ImportCsv() {
   const ctx = useApp();
   const { data } = ctx;
-  const accounts = data.accounts.map((a) => a.nickname);
+  // the app's own accounts first (the first is the default), then any other account rows already came into
+  const accounts = [...new Set([...data.accounts.map((a) => a.nickname), ...accountNames(data)])];
   const [step, setStep] = useState<Step>('pick');
+  const [pasted, setPasted] = useState('');
+  const [fromPaste, setFromPaste] = useState(false);
   const [fileName, setFileName] = useState('');
   const [table, setTable] = useState<Table | null>(null);
   const [account, setAccount] = useState(accounts[0] ?? '');
@@ -153,12 +159,23 @@ export function ImportCsv() {
       ? { date: map.date, description: map.description, amount: map.amount, status: map.status, flipSign: map.flipSign }
       : { date: map.date, description: map.description, debit: map.debit, credit: map.credit, status: map.status };
 
+  const toPastePreview = () => {
+    const lines = parsePasted(pasted, account, ctx.today);
+    if (lines.length === 0) return setError('Paste at least one line first.');
+    setRows(previewRows(data, lines));
+    setTouched(new Set());
+    setFromPaste(true);
+    setError('');
+    setStep('preview');
+  };
+
   const toPreview = () => {
     if (!table) return;
     const m = cleanMap();
     const problem = mappingProblem(table, m);
     if (problem) return setError(problem);
     setRows(previewRows(data, buildRows(table, m as ColumnMap, account)));
+    setFromPaste(false);
     setTouched(new Set());
     setError('');
     setStep('preview');
@@ -180,7 +197,8 @@ export function ImportCsv() {
         ctx.update((d) => addRule(d, text, row.categoryId));
         // apply it to the rows that were not set by hand
         const rules = [...data.categoryRules, { id: 'new', contains: text, categoryId: row.categoryId, order: data.categoryRules.length + 1 }];
-        setRows((list) => list.map((r) => (touched.has(r.line) && r.line !== row.line ? r : { ...r, categoryId: applyRules(rules, r.description) })));
+        const pick = categorizer({ ...data, categoryRules: rules });
+        setRows((list) => list.map((r) => (touched.has(r.line) && r.line !== row.line ? r : { ...r, categoryId: pick(r.description, r.amountCents ?? 0).categoryId })));
         ctx.toast('Rule added');
       },
     });
@@ -188,12 +206,20 @@ export function ImportCsv() {
 
   const save = () => {
     const stamp = nowLocal();
-    const batch = `${stamp.replace('T', ' ')}, ${account}`;
+    const batch = `${stamp.replace('T', ' ')}, ${account}${fromPaste ? ', pasted' : ''}`;
     const imported = importRows(ctx.data, rows, account, undefined, batch);
     // purchases at a running tab's stores are logged on the tab as they come in
     const auto = autoLog(imported.data, ctx.today);
     const next = auto.data;
     const added = imported.added;
+    if (fromPaste) {
+      // pasted lines have no column layout to remember
+      ctx.update(() => next);
+      setResult({ added, skipped: rows.length - added });
+      if (auto.logged.length) ctx.toast(autoLogText(auto.logged));
+      setStep('done');
+      return;
+    }
     const m = cleanMap() as ColumnMap;
     const firstDate = table && m.date ? (table.rows[0]?.[table.headers.indexOf(m.date)] ?? '') : '';
     ctx.update(() => saveMapping(next, bank, m, { headers: table?.mappable ?? [], dateFormat: dateStyle(firstDate), usedOn: stamp.slice(0, 10) }));
@@ -253,6 +279,35 @@ export function ImportCsv() {
         </section>
       )}
 
+      {step === 'pick' && (
+        <section className="card" data-testid="paste-charges">
+          <h2>Paste charges</h2>
+          <p className="note">
+            For charges the bank connection does not show yet, such as pending ones. Copy them from the bank’s app or
+            type them, one per line. Nothing is saved until you check the preview.
+          </p>
+          <label className="field">
+            <span>Charges, one per line</span>
+            <textarea
+              className="paste-box" data-testid="paste-box" value={pasted} spellCheck={false} autoComplete="off" autoCapitalize="off"
+              placeholder={'12/11 Corner Shop -12.34\n12/10, Book Nook, 8.00\n12/9 Refund from Book Nook +8.00'}
+              onChange={(e) => setPasted(e.target.value)}
+            />
+          </label>
+          <p className="sub" data-testid="paste-help">
+            Each line: a date, the place, then the amount. The year is filled in for you. An amount with no sign is a
+            charge, unless the line says deposit, credit or refund. A “$” or the word “pending” is fine.
+          </p>
+          <label className="field">
+            <span>Goes into account</span>
+            <select value={account} data-testid="paste-account" onChange={(e) => setAccount(e.target.value)}>
+              {accounts.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn primary block" style={{ marginTop: 10 }} data-testid="paste-preview" onClick={toPastePreview}>Next: preview</button>
+        </section>
+      )}
+
       {step === 'map' && table && (
         <section className="card">
           <h2>Map the columns</h2>
@@ -302,6 +357,11 @@ export function ImportCsv() {
             paycheck this app already tracks, the “Matches” line shows the suggestion. After saving, confirm the matches so each pair
             counts once.
           </p>
+          {fromPaste && rows.some((r) => r.skip) && (
+            <p className="error" role="alert" data-testid="paste-unread">
+              {rows.filter((r) => r.skip).length} of {rows.length} lines could not be read and will not be saved. They are marked below. Go back to fix them.
+            </p>
+          )}
           <ul className="list" data-testid="preview-rows">
             {rows.map((r) => {
               const blocked = !!r.skip || r.alreadyImported || r.fromBank;
@@ -318,7 +378,7 @@ export function ImportCsv() {
                       <div className="item-name">{r.description || '(no description)'}</div>
                       <div className="sub">{r.date ? fmtDay(r.date) : 'no date'} · line {r.line}</div>
                       <div className="badges">
-                        {r.skip && <span className="badge badge-estimate">skipped: {r.skip}</span>}
+                        {r.skip && <span className="badge badge-estimate">{fromPaste ? `could not read: ${r.skip === 'bad date' ? 'no date at the start' : 'no amount at the end'}` : `skipped: ${r.skip}`}</span>}
                         {r.alreadyImported && <span className="badge badge-estimate">already imported</span>}
                         {r.fromBank && <span className="badge badge-estimate">already in from the bank</span>}
                         {r.possibleDuplicate && <span className="badge badge-late">possible duplicate</span>}
@@ -351,7 +411,7 @@ export function ImportCsv() {
             })}
           </ul>
           <div className="btns" style={{ marginTop: 10 }}>
-            <button type="button" className="btn" onClick={() => setStep('map')}>Back</button>
+            <button type="button" className="btn" onClick={() => setStep(fromPaste ? 'pick' : 'map')}>Back</button>
             <button type="button" className="btn primary" disabled={checked === 0} onClick={save}>Save {checked} {checked === 1 ? 'row' : 'rows'}</button>
           </div>
         </section>
@@ -361,10 +421,10 @@ export function ImportCsv() {
         <section className="card ok" data-testid="import-result" data-added={result.added}>
           <h2>Saved</h2>
           <p className="mid">{result.added} {result.added === 1 ? 'row' : 'rows'} added</p>
-          <p className="sub">{result.skipped} left out (skipped, already in or unticked). The column layout is remembered for “{bank}”.</p>
+          <p className="sub">{result.skipped} left out (skipped, already in or unticked).{fromPaste ? '' : ` The column layout is remembered for “${bank}”.`}</p>
           <div className="btns" style={{ marginTop: 10, marginBottom: 12 }}>
             <button type="button" className="btn primary" onClick={() => ctx.go('out')}>See Going out</button>
-            <button type="button" className="btn" onClick={() => { setStep('pick'); setTable(null); setRows([]); setResult(null); }}>Import another file</button>
+            <button type="button" className="btn" onClick={() => { setStep('pick'); setTable(null); setRows([]); setResult(null); setPasted(''); setFromPaste(false); }}>Import more</button>
           </div>
         </section>
       )}
