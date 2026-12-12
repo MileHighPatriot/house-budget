@@ -55,6 +55,8 @@ interface World {
   settled: string[];
   rows: (BankRecord & { updatedAt: string; deleted?: boolean })[];
   droppedMatches: string[];
+  /** Entries that are matched to something. */
+  matchedRows: string[];
   /** The bills each dropped match was limited to. */
   droppedFor: string[][];
 }
@@ -71,6 +73,7 @@ function world(): World {
     rows: [],
     droppedMatches: [],
     droppedFor: [],
+    matchedRows: [],
   };
 }
 
@@ -113,7 +116,7 @@ function storeOf(w: World): Store {
       w.rows.filter((r) => ids.includes(r.id) || ids.includes(purchaseIdOf(r)) || (!r.deleted && r.batch === PENDING_BATCH && r.date >= since))
         .map((r) => ({
           id: purchaseIdOf(r), ...(purchaseIdOf(r) !== r.id ? { rowId: r.id } : {}), date: r.date, amountCents: r.amountCents, batch: r.batch,
-          boughtAt: r.boughtAt, deleted: r.deleted, updatedAt: r.updatedAt,
+          boughtAt: r.boughtAt, deleted: r.deleted, updatedAt: r.updatedAt, matched: w.matchedRows.includes(r.id),
         })),
     manualRows: async () => w.rows.filter((r) => !r.deleted && isManualKey(r.dedupeKey))
       .map((r) => ({ id: r.id, date: r.date, amountCents: r.amountCents, text: r.description || r.note })),
@@ -700,6 +703,33 @@ describe('a charge that was typed in by hand before the bank reported it', () =>
     expect(t.w.rows).toHaveLength(1);
     expect(t.w.rows[0]).toMatchObject({ id: 'row-hand', amountCents: -750, batch: BANK_BATCH, categoryId: 'cat-hand' });
     expect(t.logs.join('\n')).toMatch(/1 typed in before/);
+  });
+
+  it('takes over a bank entry that was already kept when it was typed in, unless that entry is matched', async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    t.b.key = key;
+    t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP 123456')];
+    let raw = update();
+    await t.hook(raw, await sign(raw));
+    const bankId = t.w.rows[0].id;
+    // matched (it is on its tab week): typing it in again changes nothing
+    t.w.matchedRows = [bankId];
+    t.w.rows.push(typed('row-hand', '2026-12-06', 6.5, 1));
+    raw = update('SYNC_UPDATES_AVAILABLE');
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows.filter((r) => !r.deleted).map((r) => r.id).sort()).toEqual([bankId, 'row-hand'].sort());
+    // matched to nothing: the hand-entered entry takes the purchase and the bank's own entry goes
+    t.w.matchedRows = [];
+    raw = update();
+    await t.hook(raw, await sign(raw));
+    const live = t.w.rows.filter((r) => !r.deleted);
+    expect(live).toHaveLength(1);
+    expect(live[0]).toMatchObject({ id: 'row-hand', date: '2026-12-05', description: 'CORNER SHOP ####', dedupeKey: `bank:${bankId}`, batch: BANK_BATCH, categoryId: 'cat-hand' });
+    // told again: still one
+    raw = update('SYNC_UPDATES_AVAILABLE');
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows.filter((r) => !r.deleted)).toHaveLength(1);
   });
 
   it('agrees with the phone: whoever is second finds nothing to do', async () => {

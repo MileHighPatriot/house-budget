@@ -152,15 +152,21 @@ function store(db: Db): Store {
         db.from('transactions').select(columns).eq('household_id', householdId).is('deleted_at', null).eq('batch', 'Bank, pending').gte('entry_date', since),
       ]);
       check(byId.error); check(byKey.error); check(pending.error);
+      const found = [...(byId.data ?? []), ...(byKey.data ?? []), ...(pending.data ?? [])];
+      const linked = found.length
+        ? await db.from('matches').select('row_id').eq('household_id', householdId).is('deleted_at', null).in('row_id', found.map((r: Db) => r.id))
+        : { data: [], error: null };
+      check(linked.error);
+      const matched = new Set((linked.data ?? []).map((x: Db) => x.row_id));
       const rows = new Map<string, KeptRow>();
-      for (const r of [...(byId.data ?? []), ...(byKey.data ?? []), ...(pending.data ?? [])]) {
+      for (const r of found) {
         const id = purchaseIdOf({ id: r.id, dedupeKey: r.dedupe_key });
         const had = rows.get(id);
         // one that is not deleted wins over a deleted one for the same purchase
         if (had && !had.deleted) continue;
         rows.set(id, {
           id, ...(id !== r.id ? { rowId: r.id } : {}), date: r.entry_date, amountCents: Number(r.amount_cents), batch: r.batch, boughtAt: r.bought_at,
-          deleted: !!r.deleted_at, updatedAt: r.updated_at,
+          deleted: !!r.deleted_at, updatedAt: r.updated_at, matched: matched.has(r.id),
         });
       }
       return [...rows.values()];

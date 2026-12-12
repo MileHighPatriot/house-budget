@@ -228,6 +228,50 @@ describe('a charge typed in by hand before the bank reported it', () => {
     expect(waitingManual(none.data)).toHaveLength(3);
   });
 
+  it('takes over a bank charge that was already in when it was typed, and takes that row out', () => {
+    const groceries = start.categories.find((c) => !c.kind)!;
+    const p = bought('2026-12-05', 9, 'POS DEBIT BEAN HUT ####', { pending: true });
+    const first = takePurchases(start, feed(p), today).data;
+    const row = typed('2026-12-06', 9, 'Bean Hut', { categoryId: groceries.id });
+    const took = takePurchases(upsert(first, 'transactions', row), feed(p), today);
+    expect(took).toMatchObject({ added: 0, replaced: 1, merged: 1, removed: 0 });
+    expect(took.data.transactions).toHaveLength(1);
+    expect(took.data.transactions[0]).toMatchObject({
+      id: row.id, categoryId: groceries.id, date: '2026-12-05', description: 'POS DEBIT BEAN HUT ####', dedupeKey: `bank:${p.id}`, batch: PENDING_BATCH,
+    });
+    // the bank's own row is remembered as taken out, and the purchase is still followed on the row that is left
+    const after: AppData = { ...took.data, tombstones: [...took.data.tombstones, { collection: 'transactions', id: p.id, deletedAt: '2026-12-08T10:00:00.000Z', deletedBy: 'me' }] };
+    expect(takePurchases(after, feed(p), today).data).toBe(after);
+    const posted = takePurchases(after, feed({ ...p, pending: false, cents: 925 }), today);
+    expect(posted).toMatchObject({ added: 0, changed: 1, replaced: 0 });
+    expect(posted.data.transactions).toHaveLength(1);
+    expect(posted.data.transactions[0]).toMatchObject({ id: row.id, amountCents: -925, batch: BANK_BATCH });
+  });
+
+  it('leaves both rows when the bank row is matched to something, or the place is not the same', () => {
+    const lawn = weekly('Lawn', 9);
+    const p = bought('2026-12-05', 9, 'BEAN HUT');
+    let data = takePurchases(upsert(start, 'obligations', lawn), feed(p), today).data;
+    data = confirmMatch(data, p.id, { type: 'bill', obligationId: lawn.id, dueDate: FRI });
+    const matched = takePurchases(upsert(data, 'transactions', typed('2026-12-05', 9, 'Bean Hut')), feed(p), today);
+    expect(matched).toMatchObject({ replaced: 0, merged: 0 });
+    expect(matched.data.transactions).toHaveLength(2);
+    const q = bought('2026-12-05', 9, 'HARDWARE BARN');
+    const other = takePurchases(upsert(takePurchases(start, feed(q), today).data, 'transactions', typed('2026-12-05', 9, 'Bean Hut')), feed(q), today);
+    expect(other).toMatchObject({ replaced: 0, merged: 0 });
+    expect(other.data.transactions).toHaveLength(2);
+  });
+
+  it('pairs each bank row already in with one hand-entered row, and no more', () => {
+    const charges = [bought('2026-12-05', 4.5, 'BEAN HUT'), bought('2026-12-05', 4.5, 'BEAN HUT')];
+    const first = takePurchases(start, feed(...charges), today).data;
+    const rows = [typed('2026-12-05', 4.5, 'Bean Hut'), typed('2026-12-05', 4.5, 'Bean Hut'), typed('2026-12-05', 4.5, 'Bean Hut')];
+    const took = takePurchases(rows.reduce((d, r) => upsert(d, 'transactions', r), first), feed(...charges), today);
+    expect(took).toMatchObject({ replaced: 2, merged: 2, added: 0 });
+    expect(took.data.transactions).toHaveLength(3);
+    expect(waitingManual(took.data)).toHaveLength(1);
+  });
+
   it('puts a hand-entered purchase at a tab store on the tab once the bank reports it, counted once', () => {
     const row = typed('2026-12-06', 6.5, 'Corner Shop');
     const took = takePurchases(withRows(row), feed(bought('2026-12-06', 6.5, 'CORNER SHOP ####')), today);

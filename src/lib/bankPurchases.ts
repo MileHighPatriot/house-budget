@@ -35,6 +35,8 @@ export interface Taken {
   removed: number;
   /** Entries typed in by hand that the bank has now reported: each stays one entry, with the bank's day and text. */
   replaced: number;
+  /** Of those, the ones whose charge was already kept as its own entry: that entry was taken out. */
+  merged: number;
   /** Charges left out because a row from a bank file already holds them. */
   linked: number;
   /** Charges that came in although a file row looks close: same amount and days, a different description. */
@@ -63,10 +65,14 @@ export const waitingManual = (data: AppData): Transaction[] => data.transactions
  */
 export function takePurchases(data: AppData, feed: PurchaseFeed, today: ISODate): Taken {
   const tabs = wordTabs(data);
+  const matchedRows = new Set(data.matches.map((m) => m.rowId));
   const stored: StoredBankRow[] = [
     ...data.transactions.map((t) => {
       const id = purchaseIdOf(t);
-      return { id, ...(id !== t.id ? { rowId: t.id } : {}), date: t.date, amountCents: t.amountCents, batch: t.batch, boughtAt: t.boughtAt };
+      return {
+        id, ...(id !== t.id ? { rowId: t.id } : {}), date: t.date, amountCents: t.amountCents, batch: t.batch, boughtAt: t.boughtAt,
+        matched: matchedRows.has(t.id),
+      };
     }),
     ...data.tombstones.filter((t) => t.collection === 'transactions').map((t) => ({ id: t.id, date: '', amountCents: 0, deleted: true })),
   ];
@@ -85,7 +91,7 @@ export function takePurchases(data: AppData, feed: PurchaseFeed, today: ISODate)
   // no descriptions or amounts here: only that it happened
   if (unsure) console.info(`Bank: ${unsure} new ${unsure === 1 ? 'row looks' : 'rows look'} close to a row from a bank file, and came in as its own row.`);
   let next = data;
-  for (const id of plan.remove) next = remove(next, 'transactions', id);
+  for (const id of [...plan.remove, ...plan.merge]) next = remove(next, 'transactions', id);
   for (const { id, moved, ...patch } of plan.change) {
     const had = next.transactions.find((t) => t.id === id);
     if (!had) continue;
@@ -102,6 +108,6 @@ export function takePurchases(data: AppData, feed: PurchaseFeed, today: ISODate)
   const auto = autoLog(next, today);
   return {
     data: auto.data, added: plan.add.length, changed: plan.change.length, removed: plan.remove.length, replaced: plan.adopt.length,
-    linked: overlap.pairs.size, unsure, logged: auto.logged,
+    merged: plan.merge.length, linked: overlap.pairs.size, unsure, logged: auto.logged,
   };
 }

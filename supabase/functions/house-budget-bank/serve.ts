@@ -269,6 +269,8 @@ export async function keepPurchases(
   // never older than the stored edit, or the database would keep the stored one
   const stampFor = (id: string) => new Date(Math.max(now, Date.parse(kept.find((r) => (r.rowId ?? r.id) === id)?.updatedAt ?? '') + 1 || now)).toISOString();
   // a hand-entered entry the bank now reports: the entry stays and says what the bank says. A phone does the same.
+  // the bank's own entry for a purchase a hand-entered entry now holds goes first, so the purchase is never kept twice
+  for (const id of plan.merge) await deps.store.removeRow(householdId, id, stampFor(id));
   for (const row of plan.adopt) await deps.store.adoptRow(householdId, row, new Date(now).toISOString());
   if (plan.add.length) await deps.store.addRows(householdId, plan.add, new Date(now).toISOString());
   for (const change of plan.change) {

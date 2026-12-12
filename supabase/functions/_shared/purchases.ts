@@ -110,6 +110,8 @@ export interface StoredBankRow {
   batch?: string | null;
   boughtAt?: string | null;
   deleted?: boolean;
+  /** It is matched to a bill, a tab week or a paycheck. */
+  matched?: boolean;
 }
 
 export interface BankChange {
@@ -124,8 +126,11 @@ export interface BankChange {
   moved: boolean;
 }
 
-/** "remove" holds entry ids. */
-export interface BankPlan { add: BankRecord[]; change: BankChange[]; remove: string[]; adopt: BankAdopt[] }
+/**
+ * "remove" holds entry ids. "merge" holds the ids of bank entries whose
+ * purchase a hand-entered entry now holds (it is in "adopt"): they are taken out.
+ */
+export interface BankPlan { add: BankRecord[]; change: BankChange[]; remove: string[]; adopt: BankAdopt[]; merge: string[] }
 
 /** The purchase a kept entry holds, going by its key: "bank:" and our id for the purchase. */
 export const purchaseIdOf = (row: { id: string; dedupeKey?: string | null }): string =>
@@ -143,16 +148,31 @@ export const purchaseIdOf = (row: { id: string; dedupeKey?: string | null }): st
  *   most three days apart) is that entry: the entry is kept and takes the
  *   bank's day, text and marks. Hand-entered entries pair with purchases one
  *   to one, oldest first; an entry with no purchase stays as it is.
+ * - The same goes for a purchase that was already kept as its own entry when
+ *   it was typed in: the hand-entered entry takes it over and the bank's own
+ *   entry is taken out. Only when the bank's entry is matched to nothing, so
+ *   nothing that was set on it is lost; otherwise both stay.
  */
 export function planBankRows(
   feed: { since: string; rows: Purchase[] }, stored: StoredBankRow[], categoryFor: (p: Purchase) => { categoryId?: string | null } | undefined,
   manual: ManualRow[] = [],
 ): BankPlan {
-  const plan: BankPlan = { add: [], change: [], remove: [], adopt: [] };
+  const plan: BankPlan = { add: [], change: [], remove: [], adopt: [], merge: [] };
   const waiting = [...manual].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   const adopted = new Set<string>();
   const reported = new Set(feed.rows.map((p) => p.id));
-  const kept = new Map(stored.map((r) => [r.id, r]));
+  // an entry that is still there wins over a deleted one for the same purchase
+  const kept = new Map<string, StoredBankRow>();
+  for (const r of stored) if (!kept.has(r.id) || kept.get(r.id)!.deleted) kept.set(r.id, r);
+  const twinOf = (rec: BankRecord): ManualRow | undefined => waiting.find((m) =>
+    !adopted.has(m.id) && m.amountCents === rec.amountCents && daysApart(m.date, rec.date) <= SAME_CHARGE_GAP_DAYS && similarText(m.text, rec.description));
+  const adopt = (typed: ManualRow, rec: BankRecord): void => {
+    adopted.add(typed.id);
+    plan.adopt.push({
+      rowId: typed.id, date: rec.date, description: rec.description, dedupeKey: rec.dedupeKey, batch: rec.batch,
+      ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}),
+    });
+  };
   for (const row of stored) {
     if (!row.deleted && row.batch === PENDING_BATCH && row.date >= feed.since && !reported.has(row.id)) plan.remove.push(row.rowId ?? row.id);
   }
@@ -164,6 +184,13 @@ export function planBankRows(
     if (had) {
       if (had.deleted || (had.batch !== BANK_BATCH && had.batch !== PENDING_BATCH)) continue;
       const rec = purchaseRecord(p);
+      // typed in after the bank's entry was already kept: the hand-entered entry takes the purchase over
+      const late = !had.rowId && !had.matched ? twinOf(rec) : undefined;
+      if (late) {
+        adopt(late, rec);
+        plan.merge.push(had.id);
+        continue;
+      }
       const moved = had.date !== rec.date || had.amountCents !== rec.amountCents;
       const timed = !!rec.boughtAt && rec.boughtAt !== instant(had.boughtAt);
       if (!moved && had.batch === rec.batch && !timed) continue;
@@ -174,14 +201,9 @@ export function planBankRows(
       continue;
     }
     const rec = purchaseRecord(p);
-    const typed = waiting.find((m) =>
-      !adopted.has(m.id) && m.amountCents === rec.amountCents && daysApart(m.date, rec.date) <= SAME_CHARGE_GAP_DAYS && similarText(m.text, rec.description));
+    const typed = twinOf(rec);
     if (typed) {
-      adopted.add(typed.id);
-      plan.adopt.push({
-        rowId: typed.id, date: rec.date, description: rec.description, dedupeKey: rec.dedupeKey, batch: rec.batch,
-        ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}),
-      });
+      adopt(typed, rec);
       continue;
     }
     const tab = categoryFor(p);
