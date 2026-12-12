@@ -1,7 +1,7 @@
 -- House Budget: a per-account choice of whether the bank's charges come in.
 --
--- Not live yet. Run this once in the SQL editor before the app is given the
--- "Sync charges" switch. Running it again changes nothing.
+-- This is already live. The file is here so the repo matches the database.
+-- Running it again changes nothing.
 --
 -- bank_accounts
 --   sync_charges   whether this account's charges and deposits are brought in.
