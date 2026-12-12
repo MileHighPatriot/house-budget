@@ -4,6 +4,7 @@
 
 import { randomId } from './actions';
 import { diffDays, isDate, makeDate } from './dates';
+import { categorizer } from './categorize';
 import { findOverlap } from './overlap';
 import { isManualKey } from '../../supabase/functions/_shared/purchases';
 import type { AppData, CategoryRule, ColumnMap, ImportMapping, ISODate, Transaction } from './types';
@@ -210,6 +211,8 @@ export function previewRows(data: AppData, rows: ParsedRow[]): PreviewRow[] {
     rows.filter((r) => !r.skip && !keys.has(r.key)).map((r) => ({ id: String(r.line), date: r.date!, amountCents: r.amountCents!, description: r.description })),
     data.transactions.filter((t) => (t.dedupeKey ?? '').startsWith('bank:')).map((t) => ({ id: t.id, date: t.date, amountCents: t.amountCents, description: t.description ?? '' })),
   ).pairs;
+  // a rule first, then what the same place got last time
+  const pick = categorizer(data);
   return rows.map((row): PreviewRow => {
     const alreadyImported = !row.skip && keys.has(row.key);
     const fromBank = synced.has(String(row.line));
@@ -218,7 +221,7 @@ export function previewRows(data: AppData, rows: ParsedRow[]): PreviewRow[] {
       manual.some((t) => t.amountCents === row.amountCents && Math.abs(diffDays(t.date, row.date!)) <= 2);
     return {
       ...row,
-      categoryId: applyRules(data.categoryRules, row.description),
+      categoryId: pick(row.description, row.amountCents ?? 0).categoryId,
       alreadyImported,
       possibleDuplicate,
       fromBank,

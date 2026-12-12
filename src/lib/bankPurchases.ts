@@ -10,7 +10,7 @@
 
 import { remove, upsert } from './actions';
 import type { BankPurchase, PurchaseFeed } from './bank';
-import { applyRules } from './csv';
+import { categorizer } from './categorize';
 import { unmatch } from './match';
 import { findOverlap } from './overlap';
 import { autoLog, chargeBill, tabForText, wordTabs, type AutoLogged } from './tabCharges';
@@ -82,10 +82,12 @@ export function takePurchases(data: AppData, feed: PurchaseFeed, today: ISODate)
     feed.rows.filter((p) => !known.has(p.id)).map((p) => ({ id: p.id, date: p.date, amountCents: -p.cents, description: p.description })),
     data.transactions.filter((t) => t.source === 'import' && !isBankRow(t) && !isManualKey(t.dedupeKey)).map((t) => ({ id: t.id, date: t.date, amountCents: t.amountCents, description: t.description ?? '' })),
   );
+  // a tab's own category, else a rule, else what the same place got last time
+  const pick = categorizer(data);
   const plan = planBankRows(feed, stored, (p) => {
     if (overlap.pairs.has(p.id)) return undefined;
     const ob = tabForPurchase(data, tabs, p, today);
-    return { categoryId: ob?.categoryId ?? applyRules(data.categoryRules, p.description) };
+    return { categoryId: ob?.categoryId ?? pick(p.description, -p.cents).categoryId };
   }, waitingManual(data).map((t) => ({ id: t.id, date: t.date, amountCents: t.amountCents, text: t.description || t.note })));
   const unsure = plan.add.filter((r) => overlap.unsure.includes(r.id)).length;
   // no descriptions or amounts here: only that it happened

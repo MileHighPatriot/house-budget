@@ -16,6 +16,8 @@ import { useApp } from '../ui/ctx';
 import { categoryOptions, expenseSpec, importedSpec, incomeSpec } from '../ui/forms';
 import { matchOf, suggest } from '../lib/match';
 import { openRowMatch, targetLabel } from '../ui/MatchSheets';
+import { NeedsCategoryChip } from '../ui/NeedsCategory';
+import { isUncategorized } from '../lib/categorize';
 
 const family = (data: AppData, cat: Category) => familyIds(data, cat.id);
 export const typicalSlices = (data: AppData): Slice[] =>
@@ -40,8 +42,9 @@ export function TxRow({ tx }: { tx: Transaction }) {
         <div className="sub">
           {fmtDay(tx.date)}{tx.description ? ` · ${cat?.name ?? 'Uncategorized'}` : ''}{tx.note ? ` · ${tx.note}` : ''}{tx.source === 'import' ? ' · imported' : ''}
         </div>
-        {(match || mayDouble || tabBill) && (
+        {(match || mayDouble || tabBill || (tx.source === 'import' && isUncategorized(ctx.data, tx))) && (
           <div className="badges">
+            <NeedsCategoryChip tx={tx} />
             {tabBill && <span className="badge badge-paid" data-tab-charge>on the {tabBill.name} tab</span>}
             {match && <span className="badge badge-paid">matched: {targetLabel(ctx.data, match.target)}</span>}
             {mayDouble && <span className="badge badge-late">may double count</span>}

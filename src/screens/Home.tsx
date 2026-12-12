@@ -16,6 +16,7 @@ import { LateLine } from '../ui/LateCard';
 import { TabAlerts, TabCards } from '../ui/TabSheet';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { ChargesSynced } from '../ui/ChargesSynced';
+import { NeedsCategoryLink } from '../ui/NeedsCategory';
 import { LastSynced } from '../ui/SyncCards';
 import { balanceSpec, confirmSpec, nextPaydays } from '../ui/forms';
 
@@ -188,6 +189,7 @@ export function Home() {
           <div className="sub">as of {fmtAsOf(account.balanceAsOf)}</div>
           <ChargesSynced />
           <LastSynced />
+          <NeedsCategoryLink />
         </section>
 
         <ShortfallCard />

@@ -14,7 +14,15 @@ export interface EntryFilter {
   batch?: string;
   /** Words to find in the description or note, any case. */
   text?: string;
+  /** Only rows from the bank, a file or a paste that have no real category yet. */
+  needsCategory?: boolean;
 }
+
+// The filter the entries list opens with next, set by a link from another screen.
+let opening: EntryFilter | null = null;
+export const openEntriesWith = (filter: EntryFilter): void => { opening = filter; };
+export const openingFilter = (): EntryFilter | null => opening;
+export const clearOpeningFilter = (): void => { opening = null; };
 
 const HAND = 'hand';
 export const HAND_ENTRIES = HAND;
@@ -22,8 +30,10 @@ export const HAND_ENTRIES = HAND;
 export function filterEntries(data: AppData, f: EntryFilter): Transaction[] {
   const family = f.categoryId ? new Set(familyIds(data, f.categoryId)) : null;
   const words = (f.text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  const real = new Set(data.categories.filter((c) => c.kind !== 'uncategorized').map((c) => c.id));
   return data.transactions
     .filter((t) => {
+      if (f.needsCategory && (t.source !== 'import' || (!!t.categoryId && real.has(t.categoryId)))) return false;
       if (f.from && t.date < f.from) return false;
       if (f.to && t.date > f.to) return false;
       if (f.account === HAND ? t.source === 'import' : f.account && t.accountNickname !== f.account) return false;

@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  accountNames, applyRuleToPast, batches, bulkSetCategory, filterEntries, HAND_ENTRIES, matchedAmong, rulePreview,
+  accountNames, applyRuleToPast, batches, bulkSetCategory, clearOpeningFilter, filterEntries, HAND_ENTRIES, matchedAmong, openingFilter, rulePreview,
   sharedWord, undoBulk, type BulkUndo, type EntryFilter,
 } from '../lib/bulk';
+import { CategorizeButton, NeedsCategoryChip, NeedsCategoryLink } from '../ui/NeedsCategory';
 import { transferIds } from '../lib/categories';
 import { addRule } from '../lib/csv';
 import { fmtDay } from '../lib/dates';
@@ -22,7 +23,9 @@ let lastUndo: { undo: BulkUndo; label: string } | null = null;
 export function Entries() {
   const ctx = useApp();
   const { data } = ctx;
-  const [filter, setFilter] = useState<EntryFilter>({});
+  // a link from another screen can open the list already filtered
+  const [filter, setFilter] = useState<EntryFilter>(() => openingFilter() ?? {});
+  useEffect(() => clearOpeningFilter(), []);
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState('');
@@ -109,6 +112,7 @@ export function Entries() {
       <div className="grow">
         <div className="item-name">{t.description ?? (t.note || 'Entry')}</div>
         <div className="sub">{fmtDay(t.date)} · {data.categories.find((c) => c.id === t.categoryId)?.name ?? 'Uncategorized'}{data.matches.some((m) => m.rowId === t.id) ? ' · matched' : ''}</div>
+        <div className="badges"><NeedsCategoryChip tx={t} /></div>
       </div>
       <span className={`amount${t.amountCents > 0 ? ' pos' : ''}`}>{t.amountCents > 0 ? `+${fmt(t.amountCents)}` : fmt(-t.amountCents)}</span>
     </li>
@@ -149,6 +153,10 @@ export function Entries() {
             <span>Search the description or note</span>
             <input type="search" name="text" value={filter.text ?? ''} autoComplete="off" onChange={(e) => set({ text: e.target.value || undefined })} />
           </label>
+          <button type="button" role="switch" className="switch" aria-checked={!!filter.needsCategory} data-testid="filter-needs-category" onClick={() => set({ needsCategory: !filter.needsCategory || undefined })}>
+            Only rows that need a category
+            <i />
+          </button>
           <button type="button" className="btn ghost" onClick={() => { setFilter({}); setPicked(new Set()); }}>Clear filters</button>
         </section>
         <NeedsMatching />
@@ -160,6 +168,10 @@ export function Entries() {
           <button type="button" className="btn" aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setPicked(new Set()); }}>
             {selecting ? 'Done selecting' : 'Select'}
           </button>
+        </div>
+        <div className="row wrap" style={{ gap: 8, marginBottom: 8 }} data-testid="needs-category-bar">
+          <NeedsCategoryLink onOpen={() => set({ needsCategory: true })} />
+          <CategorizeButton onDone={(done, label) => setUndo({ undo: done, label })} />
         </div>
         {undo && (
           <div className="banner card tight" data-testid="bulk-undo">
