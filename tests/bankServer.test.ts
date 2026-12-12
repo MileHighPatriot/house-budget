@@ -594,7 +594,8 @@ describe('asking the bank to look now', () => {
     expect(res.json.purchases.rows).toHaveLength(1);
     expect(res.json.wrote).toBe(true);
     expect(res.json.lastError).toBe('');
-    expect(t.logs).toEqual(['webhook: could not be set, ITEM_NOT_FOUND', 'ask bank: INVALID_PRODUCT']);
+    // the pull's own count line is checked on its own, further down
+    expect(t.logs.filter((l) => !l.startsWith('charges: '))).toEqual(['webhook: could not be set, ITEM_NOT_FOUND', 'ask bank: INVALID_PRODUCT']);
   });
 
   it('tells a new bank where to send webhooks when it is connected', async () => {
@@ -743,5 +744,38 @@ describe('a charge that was typed in by hand before the bank reported it', () =>
     await t.hook(raw, await sign(raw));
     const app: AppData = { ...seed(), transactions: t.w.rows.map(({ updatedAt: _u, deleted: _d, ...r }) => r) as never };
     expect(takePurchases(app, asked.json.purchases, '2026-12-08')).toMatchObject({ added: 0, changed: 0, removed: 0, replaced: 0 });
+  });
+});
+
+describe('what a pull came to, in the log', () => {
+  it('says, per ticked account, how many came back, how many were pending, how many were kept and why the rest were not', async () => {
+    const t = setup();
+    t.w.accounts.push({ id: 'acct-row-2', household_id: HOME, item_id: 'bank-1', link_account: 'acct-2', label: 'Spare 123456 Account', kind: 'checking', counts: true, last_cents: 900, last_at: null });
+    t.w.accounts.push({ id: 'acct-row-3', household_id: HOME, item_id: 'bank-1', link_account: 'acct-3', label: 'Not Ticked', kind: 'checking', counts: false, last_cents: 900, last_at: null });
+    t.b.transactions = [
+      buy('tx-secret-1', '2026-12-05', 61.23, 'CORNER SHOP 123456'),
+      buy('tx-secret-2', '2026-12-06', 47.89, 'BEAN HUT', { pending: true }),
+      buy('tx-secret-3', '2026-12-06', 47.89, 'BEAN HUT', { pending_transaction_id: 'tx-secret-2' }),
+      buy('tx-secret-4', '2026-12-06', 0, 'NOTHING'),
+      { ...buy('tx-secret-5', '2026-12-06', 12, 'NO DAY'), date: '', authorized_date: null } as never,
+      { ...buy('tx-secret-6', '2026-12-07', 33.33, 'OTHER PLACE', { pending: true }), account_id: 'acct-2' },
+    ];
+    const res = await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    expect(res.status).toBe(200);
+    const lines = t.logs.filter((l) => l.startsWith('charges: '));
+    expect(lines).toEqual([
+      'charges: Checking: 5 returned, 1 pending, 2 kept, 3 dropped (zero amount 1, no date 1, pending copy of a posted one 1)',
+      'charges: Spare •••••• Account: 1 returned, 1 pending, 1 kept, 0 dropped',
+    ]);
+    // nicknames and counts only: no ids, no account numbers, no amounts, no descriptions
+    const text = lines.join('\n');
+    expect(text).not.toMatch(/tx-secret|acct-|tok|\d{4,}|\d\.\d|61|47|33|CORNER|BEAN|OTHER/);
+    expect(text).not.toMatch(/Not Ticked/);
+  });
+
+  it('logs a ticked account that had nothing, and never anything about one that is not ticked', async () => {
+    const t = setup();
+    await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    expect(t.logs.filter((l) => l.startsWith('charges: '))).toEqual(['charges: Checking: 0 returned, 0 pending, 0 kept, 0 dropped']);
   });
 });

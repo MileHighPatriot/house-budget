@@ -11,9 +11,9 @@
 // ticked accounts. Never a token, never an id from the bank link service.
 
 import {
-  ASK_BANK_GAP_MS, balanceCents, denverWall, dueForRefresh, isPurchaseWebhook, maskDigits, mayAskBank, planBankRows, PURCHASE_DAYS, shouldWrite,
-  tabRuleFor, toPurchase, totalCents, uniquePurchases, verifyWebhook,
-  type BankAdopt, type BankRecord, type ManualRow, type Purchase, type ReportedAccount, type ReportedPurchase, type StoredBankRow, type TabRule, type WebhookKey,
+  ASK_BANK_GAP_MS, balanceCents, denverWall, dueForRefresh, isPurchaseWebhook, maskDigits, mayAskBank, planBankRows, pullLogLine, PURCHASE_DAYS, readPurchase, shouldWrite,
+  tabRuleFor, totalCents, uniquePurchases, verifyWebhook,
+  type BankAdopt, type BankRecord, type ManualRow, type PullTally, type Purchase, type ReportedAccount, type ReportedPurchase, type StoredBankRow, type TabRule, type WebhookKey,
 } from './logic.ts';
 
 export interface ItemRow { id: string; access_token: string; needs_sign_in: boolean; bank_name?: string; created_at?: string }
@@ -223,10 +223,13 @@ async function purchases(deps: Deps, householdId: string): Promise<{ since: stri
   const since = denverWall(new Date(now - PURCHASE_DAYS * day)).slice(0, 10);
   const until = denverWall(new Date(now + day)).slice(0, 10);
   const found: Purchase[] = [];
+  // per ticked account: what came back, how much of it was pending, and what was left out and why
+  const tallies = new Map<string, { label: string; ids: Set<string>; read: number; tally: PullTally }>();
   for (const item of items) {
     const mine = accounts.filter((a) => a.item_id === item.id && a.counts);
     if (!mine.length) continue;
     const labels = new Map(mine.map((a) => [a.link_account, a.label]));
+    for (const a of mine) tallies.set(a.link_account, { label: a.label, ids: new Set(), read: 0, tally: { returned: 0, pending: 0, kept: 0, dropped: {} } });
     for (let offset = 0, total = 1; offset < total;) {
       const page = await deps.plaid('/transactions/get', {
         access_token: item.access_token, start_date: since, end_date: until,
@@ -237,12 +240,24 @@ async function purchases(deps: Deps, householdId: string): Promise<{ since: stri
       for (const tx of list) {
         // only the ticked accounts were asked for: anything else is dropped unread
         if (!labels.has(String(tx.account_id))) continue;
-        const purchase = await toPurchase(householdId, tx, labels.get(String(tx.account_id)) ?? '');
-        if (purchase) found.push(purchase);
+        const count = tallies.get(String(tx.account_id))!;
+        count.tally.returned++;
+        if (tx.pending === true) count.tally.pending++;
+        const read = await readPurchase(householdId, tx, labels.get(String(tx.account_id)) ?? '');
+        if ('drop' in read) { count.tally.dropped[read.drop] = (count.tally.dropped[read.drop] ?? 0) + 1; continue; }
+        count.read++;
+        count.ids.add(read.purchase.id);
+        found.push(read.purchase);
       }
       if (!list.length) break;
       offset += list.length;
     }
+  }
+  for (const count of tallies.values()) {
+    // a posted purchase and its pending copy are one purchase: the copy is not kept
+    count.tally.kept = count.ids.size;
+    if (count.read > count.ids.size) count.tally.dropped['pending copy of a posted one'] = count.read - count.ids.size;
+    deps.log(pullLogLine(count.label, count.tally));
   }
   return { since, rows: uniquePurchases(found) };
 }

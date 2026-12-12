@@ -120,20 +120,48 @@ export async function purchaseId(householdId: string, linkId: string): Promise<s
 }
 
 /** One reported transaction as a charge (a plus) or a deposit (a minus), or null when it is for nothing or has no usable day. */
-export async function toPurchase(householdId: string, tx: ReportedPurchase, account: string): Promise<Purchase | null> {
+/** Why a reported purchase was not kept. */
+export type DropReason = 'no amount' | 'zero amount' | 'no date' | 'no id' | 'pending copy of a posted one';
+
+/** A reported purchase as ours, or why it cannot be kept. Nothing is left out without a reason. */
+export async function readPurchase(householdId: string, tx: ReportedPurchase, account: string): Promise<{ purchase: Purchase } | { drop: DropReason }> {
   const cents = toCents(tx.amount);
   const date = tx.authorized_date || tx.date || '';
+  if (cents === null) return { drop: 'no amount' };
+  if (cents === 0) return { drop: 'zero amount' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { drop: 'no date' };
+  if (!tx.transaction_id) return { drop: 'no id' };
   // the service reports money out as a plus and money in as a minus
-  if (cents === null || cents === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !tx.transaction_id) return null;
   const name = maskLongDigits(tx.name);
   const merchant = maskLongDigits(tx.merchant_name);
   const description = merchant && !name.toLowerCase().includes(merchant.toLowerCase()) ? `${name} ${merchant}`.trim() : name;
   return {
-    // a posted purchase keeps the id it had while pending
-    id: await purchaseId(householdId, tx.pending_transaction_id || tx.transaction_id),
-    date, cents, description, pending: tx.pending === true, account,
-    ...(instant(tx.authorized_datetime || tx.datetime) ? { at: instant(tx.authorized_datetime || tx.datetime) as string } : {}),
+    purchase: {
+      // a posted purchase keeps the id it had while pending
+      id: await purchaseId(householdId, tx.pending_transaction_id || tx.transaction_id),
+      date, cents, description, pending: tx.pending === true, account,
+      ...(instant(tx.authorized_datetime || tx.datetime) ? { at: instant(tx.authorized_datetime || tx.datetime) as string } : {}),
+    },
   };
+}
+
+export async function toPurchase(householdId: string, tx: ReportedPurchase, account: string): Promise<Purchase | null> {
+  const read = await readPurchase(householdId, tx, account);
+  return 'purchase' in read ? read.purchase : null;
+}
+
+/** What one ticked account's pull came to. Counts only. */
+export interface PullTally { returned: number; pending: number; kept: number; dropped: Partial<Record<DropReason, number>> }
+
+/**
+ * One log line for one account's pull: its nickname and counts, nothing else.
+ * No ids, no amounts, and any run of digits in the nickname is masked.
+ */
+export function pullLogLine(nickname: string, tally: PullTally): string {
+  const reasons = Object.entries(tally.dropped).filter(([, n]) => (n ?? 0) > 0);
+  const dropped = reasons.reduce((sum, [, n]) => sum + (n ?? 0), 0);
+  const why = reasons.length ? ` (${reasons.map(([reason, n]) => `${reason} ${n}`).join(', ')})` : '';
+  return `charges: ${maskDigits(nickname) || 'account'}: ${tally.returned} returned, ${tally.pending} pending, ${tally.kept} kept, ${dropped} dropped${why}`;
 }
 
 /** One purchase per id, the posted one winning over its pending copy, oldest first. */
