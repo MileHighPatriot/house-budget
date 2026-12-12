@@ -47,6 +47,21 @@ export interface Taken {
 /** Whether an entry was read from the connected bank (and not typed in or imported from a file). */
 export const isBankRow = (t: Pick<Transaction, 'batch'>): boolean => t.batch === BANK_BATCH || t.batch === PENDING_BATCH;
 
+/**
+ * The entries the bank connection brought in for one account: its key or its
+ * batch says so. Never a row from a bank file or a paste, and never one typed
+ * in by hand that the bank has not reported.
+ */
+export const syncedRowsOf = (data: AppData, nickname: string): Transaction[] =>
+  data.transactions.filter((t) =>
+    t.accountNickname === nickname && !isManualKey(t.dedupeKey) && (isBankRow(t) || String(t.dedupeKey ?? '').startsWith('bank:')));
+
+/** Takes those entries out. They are remembered as deleted, so a later pull does not bring them back. */
+export function removeSynced(data: AppData, nickname: string): { data: AppData; removed: number } {
+  const rows = syncedRowsOf(data, nickname);
+  return { data: rows.reduce((d, t) => remove(d, 'transactions', t.id), data), removed: rows.length };
+}
+
 /** Whether an entry was typed in by hand. Its key says so; a stored source is always "import", so the source cannot. */
 export const isHandEntered = (t: Pick<Transaction, 'source' | 'dedupeKey'>): boolean => t.source !== 'import' || isManualKey(t.dedupeKey);
 

@@ -4,7 +4,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomId, upsert } from '../src/lib/actions';
 import type { BankPurchase, PurchaseFeed } from '../src/lib/bank';
-import { isBankRow, isHandEntered, takePurchases, waitingManual } from '../src/lib/bankPurchases';
+import { isBankRow, isHandEntered, removeSynced, syncedRowsOf, takePurchases, waitingManual } from '../src/lib/bankPurchases';
+import { syncsCharges } from '../src/lib/bank';
 import { chargeSync, chargeSyncLine, forgetChargeSync, noteCharges, readChargeSync } from '../src/lib/chargeSync';
 import { addRule, buildRows, previewRows, readTable } from '../src/lib/csv';
 import { forecast } from '../src/lib/forecast';
@@ -336,5 +337,49 @@ describe('the "Charges synced" line', () => {
     expect(readChargeSync('not json')).toEqual({ at: null, failed: false });
     expect(readChargeSync(null)).toEqual({ at: null, failed: false });
     expect(chargeSyncLine({ at: null, failed: true }, fmt)).toBe('Couldn’t sync charges.');
+  });
+});
+
+describe('Remove synced charges from an account', () => {
+  const spare = (date: string, dollars: number, description: string, extra: Partial<BankPurchase> = {}) => bought(date, dollars, description, { account: 'Spare', ...extra });
+  const typed: Transaction = {
+    id: randomId(), date: '2026-12-06', amountCents: -cents(3), note: '', description: 'Bean Hut', source: 'import', accountNickname: 'Spare',
+    dedupeKey: 'manual:2026-12-06-bean-hut-1', batch: 'Manual, pending',
+  };
+  const filed: Transaction = { ...fromFile('2026-12-01', 20, 'OLD FILE ROW'), accountNickname: 'Spare' };
+  const pasted: Transaction = { ...fromFile('2026-12-02', 21, 'PASTED ROW'), accountNickname: 'Spare', batch: '2026-12-07 09:00, Spare, pasted' };
+  const charges = [spare('2026-12-05', 80, 'BIG GROCER'), spare('2026-12-06', 12.5, 'BOOK NOOK', { pending: true }), bought('2026-12-06', 6.5, 'CORNER SHOP ####')];
+  const loaded = takePurchases([typed, filed, pasted].reduce((d, r) => upsert(d, 'transactions', r), start), feed(...charges), today).data;
+
+  it('counts and takes out only the rows the bank connection brought in for that account', () => {
+    expect(syncedRowsOf(loaded, 'Spare').map((t) => t.description).sort()).toEqual(['BIG GROCER', 'BOOK NOOK']);
+    const done = removeSynced(loaded, 'Spare');
+    expect(done.removed).toBe(2);
+    // the file row, the pasted row, the hand-entered row and the other account's charge all stay, untouched
+    expect(done.data.transactions.map((t) => t.id).sort()).toEqual([typed.id, filed.id, pasted.id, charges[2].id].sort());
+    expect(done.data.transactions.find((t) => t.id === typed.id)).toEqual(typed);
+    expect(tabPeriod(done.data, snacks.id, today)).toMatchObject({ spentCents: 650 });
+    expect(removeSynced(done.data, 'Spare')).toMatchObject({ removed: 0 });
+    expect(removeSynced(loaded, 'No Such Account').data).toBe(loaded);
+  });
+
+  it('a removed row stays removed after a re-pull, even one that still reports it', () => {
+    const done = removeSynced(loaded, 'Spare').data;
+    // the app remembers each removed row as deleted
+    const kept: AppData = {
+      ...done,
+      tombstones: [...done.tombstones, ...charges.slice(0, 2).map((c) => ({ collection: 'transactions' as const, id: c.id, deletedAt: '2026-12-08T10:00:00.000Z', deletedBy: 'me' }))],
+    };
+    const again = takePurchases(kept, feed(...charges.map((c) => ({ ...c, pending: false }))), today);
+    expect(again).toMatchObject({ added: 0, changed: 0 });
+    expect(again.data.transactions.map((t) => t.id).sort()).toEqual(kept.transactions.map((t) => t.id).sort());
+    // and with the account switched off, its charges are not in the pull at all
+    expect(takePurchases(kept, feed(charges[2]), today).data).toBe(kept);
+  });
+
+  it('a reply that does not say counts as syncing on', () => {
+    expect(syncsCharges({})).toBe(true);
+    expect(syncsCharges({ syncCharges: true })).toBe(true);
+    expect(syncsCharges({ syncCharges: false })).toBe(false);
   });
 });

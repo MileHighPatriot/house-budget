@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { bankCall, bankLine, openBankSignIn, type Bank, type BankStatus } from '../lib/bank';
-import { takePurchases } from '../lib/bankPurchases';
+import { bankCall, bankLine, openBankSignIn, syncsCharges, type Bank, type BankStatus } from '../lib/bank';
+import { removeSynced, syncedRowsOf, takePurchases } from '../lib/bankPurchases';
 import { fmtDay } from '../lib/dates';
 import { autoLogText } from '../lib/tabCharges';
 import { fmt } from '../lib/money';
@@ -112,6 +112,36 @@ export function BankCard() {
               <i />
             </button>
           ))}
+          {bank.accounts.filter((a) => a.counts).map((account) => {
+            const name = account.label || 'Account';
+            const on = syncsCharges(account);
+            const synced = on ? 0 : syncedRowsOf(ctx.data, account.label).length;
+            return (
+              <div key={`sync-${account.id}`} data-testid="sync-charges" data-account={name}>
+                <button
+                  type="button" role="switch" className="switch" disabled={!!busy} aria-checked={on}
+                  aria-label={`Sync charges from ${name}`}
+                  onClick={() => run('Saving', () => bankCall('set-sync-charges', { accountId: account.id, sync: !on }))}
+                >
+                  <span>Sync charges from {name}<span className="sub"> {on ? 'charges and deposits come in' : 'balance only'}</span></span>
+                  <i />
+                </button>
+                {!on && synced > 0 && (
+                  <button
+                    type="button" className="btn danger" data-testid="remove-synced" data-count={synced} disabled={!!busy}
+                    onClick={() => ctx.openForm(confirmSpec(
+                      `Remove ${synced} synced ${synced === 1 ? 'charge' : 'charges'} from ${name}?`,
+                      `This takes out the ${synced} ${synced === 1 ? 'entry' : 'entries'} the bank connection brought in for ${name}, and any match on ${synced === 1 ? 'it' : 'them'}. Rows from a bank file, pasted rows and entries typed in by hand stay. The account’s balance is not changed. Removed entries do not come back, even if you switch syncing on again.`,
+                      `Remove ${synced}`,
+                      () => { ctx.update((d) => removeSynced(d, account.label).data); ctx.toast(`${synced} removed`); },
+                    ))}
+                  >
+                    Remove synced charges from {name} ({synced})
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       ))}
       <div className="sub" data-testid="bank-detail" style={{ marginBottom: 10 }}>

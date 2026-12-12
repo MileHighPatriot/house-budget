@@ -18,6 +18,8 @@ export interface BankAccount {
   kind: string;
   /** Ticked: part of the app's balance. */
   counts: boolean;
+  /** Its charges and deposits come in. On unless it was switched off (a reply that does not say counts as on); only a ticked account has the choice. */
+  syncCharges?: boolean;
   cents: number | null;
   at: string | null;
 }
@@ -53,6 +55,9 @@ export interface BankPurchase {
 }
 /** Every purchase since a day. A purchase missing from it is gone at the bank. */
 export interface PurchaseFeed { since: ISODate; rows: BankPurchase[] }
+
+/** Whether an account's charges come in: on unless it was switched off. */
+export const syncsCharges = (account: Pick<BankAccount, 'syncCharges'>): boolean => account.syncCharges !== false;
 
 /** The balance the ticked accounts add up to, or null when nothing is ticked or a figure is missing. */
 export function countedCents(status: BankStatus): number | null {
