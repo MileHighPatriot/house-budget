@@ -13,7 +13,7 @@
 import {
   ASK_BANK_GAP_MS, balanceCents, denverWall, dueForRefresh, isPurchaseWebhook, maskDigits, mayAskBank, planBankRows, PURCHASE_DAYS, shouldWrite,
   tabRuleFor, toPurchase, totalCents, uniquePurchases, verifyWebhook,
-  type BankRecord, type Purchase, type ReportedAccount, type ReportedPurchase, type StoredBankRow, type TabRule, type WebhookKey,
+  type BankAdopt, type BankRecord, type ManualRow, type Purchase, type ReportedAccount, type ReportedPurchase, type StoredBankRow, type TabRule, type WebhookKey,
 } from './logic.ts';
 
 export interface ItemRow { id: string; access_token: string; needs_sign_in: boolean; bank_name?: string; created_at?: string }
@@ -55,8 +55,15 @@ export interface Store {
   tabRules(householdId: string): Promise<TabRule[]>;
   /** "bill|week" for each week of those bills that was settled by hand. */
   settledWeeks(householdId: string, billIds: string[]): Promise<string[]>;
-  /** Kept purchases with these ids (deleted ones too), and every pending one since a day. */
+  /**
+   * Kept purchases with these ids (deleted ones too), and every pending one since a day.
+   * A hand-entered entry the bank later reported is found by its key: "id" is then the purchase's and "rowId" the entry's.
+   */
   keptRows(householdId: string, ids: string[], since: string): Promise<KeptRow[]>;
+  /** Entries typed in by hand that the bank has not reported yet: not deleted, with a key that starts "manual:". */
+  manualRows(householdId: string): Promise<ManualRow[]>;
+  /** Gives a hand-entered entry the bank's day, text and marks. Its id, amount, category and match stay. */
+  adoptRow(householdId: string, row: BankAdopt, stamp: string): Promise<void>;
   addRows(householdId: string, rows: BankRecord[], stamp: string): Promise<void>;
   changeRow(householdId: string, id: string, patch: { date: string; amountCents: number; description: string; batch: string; boughtAt?: string }, stamp: string): Promise<void>;
   removeRow(householdId: string, id: string, stamp: string): Promise<void>;
@@ -245,19 +252,24 @@ async function purchases(deps: Deps, householdId: string): Promise<{ since: stri
  * the same with the same list (planBankRows), so whichever gets there first,
  * the other finds nothing left to do.
  */
-export async function keepPurchases(deps: Deps, householdId: string, feed: { since: string; rows: Purchase[] }): Promise<{ added: number; changed: number; removed: number }> {
-  const none = { added: 0, changed: 0, removed: 0 };
+export async function keepPurchases(
+  deps: Deps, householdId: string, feed: { since: string; rows: Purchase[] },
+): Promise<{ added: number; changed: number; removed: number; replaced: number }> {
   const tabs = await deps.store.tabRules(householdId);
   const tabIds = tabs.map((r) => r.id);
   const rules = tabs.filter((r) => r.words.some((w) => w.trim() !== ''));
-  if (!rules.length) return none;
-  const settled = new Set(await deps.store.settledWeeks(householdId, rules.map((r) => r.id)));
-  const kept = await deps.store.keptRows(householdId, feed.rows.map((p) => p.id), feed.since);
+  const [settled, kept, manual] = await Promise.all([
+    deps.store.settledWeeks(householdId, rules.map((r) => r.id)).then((list) => new Set(list)),
+    deps.store.keptRows(householdId, feed.rows.map((p) => p.id), feed.since),
+    deps.store.manualRows(householdId),
+  ]);
   const today = denverWall(deps.now()).slice(0, 10);
-  const plan = planBankRows(feed, kept, (p) => tabRuleFor(rules, settled, today, p));
+  const plan = planBankRows(feed, kept, (p) => tabRuleFor(rules, settled, today, p), manual);
   const now = deps.now().getTime();
   // never older than the stored edit, or the database would keep the stored one
-  const stampFor = (id: string) => new Date(Math.max(now, Date.parse(kept.find((r) => r.id === id)?.updatedAt ?? '') + 1 || now)).toISOString();
+  const stampFor = (id: string) => new Date(Math.max(now, Date.parse(kept.find((r) => (r.rowId ?? r.id) === id)?.updatedAt ?? '') + 1 || now)).toISOString();
+  // a hand-entered entry the bank now reports: the entry stays and says what the bank says. A phone does the same.
+  for (const row of plan.adopt) await deps.store.adoptRow(householdId, row, new Date(now).toISOString());
   if (plan.add.length) await deps.store.addRows(householdId, plan.add, new Date(now).toISOString());
   for (const change of plan.change) {
     const { id, moved, ...patch } = change;
@@ -268,7 +280,7 @@ export async function keepPurchases(deps: Deps, householdId: string, feed: { sin
     await deps.store.removeRow(householdId, id, stampFor(id));
     await deps.store.dropMatch(householdId, id, new Date(now).toISOString(), tabIds);
   }
-  return { added: plan.add.length, changed: plan.change.length, removed: plan.remove.length };
+  return { added: plan.add.length, changed: plan.change.length, removed: plan.remove.length, replaced: plan.adopt.length };
 }
 
 // the service's signing keys, by key id, for as long as this instance lives
@@ -318,7 +330,7 @@ async function purchasesChanged(deps: Deps, linkItem: string): Promise<void> {
     await refresh(deps, householdId, true, false);
     const ids = await deps.store.appAccountIds(householdId);
     const wrote = ids.length === 1 ? await applyTotal(deps, householdId, ids[0]) : false;
-    deps.log(`webhook: ${took.added} added, ${took.changed} changed, ${took.removed} removed, balance ${wrote ? 'written' : 'as it was'}`);
+    deps.log(`webhook: ${took.added} added, ${took.changed} changed, ${took.removed} removed, ${took.replaced} typed in before, balance ${wrote ? 'written' : 'as it was'}`);
   } catch (err) {
     deps.log(`webhook: failed, ${codeOf(err)}`);
   }

@@ -10,6 +10,7 @@ import {
   BANK_BATCH, PENDING_BATCH, firstRuleWeek, mayAskBank, ruleWeekStart, verifyWebhook, weekKey,
   type BankRecord, type TabRule, type WebhookKey,
 } from '../supabase/functions/house-budget-bank/logic';
+import { isManualKey, purchaseIdOf } from '../supabase/functions/house-budget-bank/logic';
 import {
   forgetKeys, handle, KEY_CACHE_MAX, Refused, UNKNOWN_KEY_MS, WEBHOOK_MAX_BYTES, type AccountRow, type Deps, type ItemRow, type KeptRow, type Store,
 } from '../supabase/functions/house-budget-bank/serve';
@@ -109,8 +110,17 @@ function storeOf(w: World): Store {
     tabRules: async () => w.rules,
     settledWeeks: async () => w.settled,
     keptRows: async (_hid, ids, since): Promise<KeptRow[]> =>
-      w.rows.filter((r) => ids.includes(r.id) || (!r.deleted && r.batch === PENDING_BATCH && r.date >= since))
-        .map((r) => ({ id: r.id, date: r.date, amountCents: r.amountCents, batch: r.batch, boughtAt: r.boughtAt, deleted: r.deleted, updatedAt: r.updatedAt })),
+      w.rows.filter((r) => ids.includes(r.id) || ids.includes(purchaseIdOf(r)) || (!r.deleted && r.batch === PENDING_BATCH && r.date >= since))
+        .map((r) => ({
+          id: purchaseIdOf(r), ...(purchaseIdOf(r) !== r.id ? { rowId: r.id } : {}), date: r.date, amountCents: r.amountCents, batch: r.batch,
+          boughtAt: r.boughtAt, deleted: r.deleted, updatedAt: r.updatedAt,
+        })),
+    manualRows: async () => w.rows.filter((r) => !r.deleted && isManualKey(r.dedupeKey))
+      .map((r) => ({ id: r.id, date: r.date, amountCents: r.amountCents, text: r.description || r.note })),
+    adoptRow: async (_hid, { rowId, ...bank }, stamp) => {
+      const row = w.rows.find((r) => r.id === rowId && !r.deleted && isManualKey(r.dedupeKey));
+      if (row) Object.assign(row, bank, { updatedAt: stamp });
+    },
     addRows: async (_hid, rows, stamp) => { for (const r of rows) if (!w.rows.some((x) => x.id === r.id)) w.rows.push({ ...r, updatedAt: stamp }); },
     changeRow: async (_hid, id, patch, stamp) => { Object.assign(w.rows.find((r) => r.id === id && !r.deleted)!, patch, { updatedAt: stamp }); },
     removeRow: async (_hid, id, stamp) => { Object.assign(w.rows.find((r) => r.id === id)!, { deleted: true, updatedAt: stamp }); },
@@ -659,5 +669,49 @@ describe('the list of charges a phone gets', () => {
     expect(t.w.rows).toHaveLength(1);
     expect(t.w.rows[0]).toMatchObject({ amountCents: -725, batch: BANK_BATCH });
     expect(t.w.droppedFor).toEqual([['bill-snacks']]);
+  });
+});
+
+describe('a charge that was typed in by hand before the bank reported it', () => {
+  const typed = (id: string, date: string, dollars: number, n: number) => ({
+    id, date, amountCents: -Math.round(dollars * 100), note: '', description: 'Corner Shop', source: 'import' as const, accountNickname: '',
+    dedupeKey: `manual:${date}-corner-shop-${n}`, batch: 'Manual, pending', categoryId: 'cat-hand', updatedAt: '2026-12-07T12:00:00.000Z',
+  });
+
+  it('is replaced in place by the server, once, and followed when it posts', async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    t.b.key = key;
+    t.w.rows.push(typed('row-hand', '2026-12-06', 6.5, 1));
+    t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP 123456', { pending: true })];
+    let raw = update();
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows).toHaveLength(1);
+    expect(t.w.rows[0]).toMatchObject({ id: 'row-hand', date: '2026-12-05', amountCents: -650, description: 'CORNER SHOP ####', batch: PENDING_BATCH, categoryId: 'cat-hand' });
+    expect(t.w.rows[0].dedupeKey).toMatch(/^bank:[0-9a-f-]{36}$/);
+    // told again: nothing more
+    raw = update('SYNC_UPDATES_AVAILABLE');
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows).toHaveLength(1);
+    // it posts with a tip: the same entry follows
+    t.b.transactions = [buy('t9', '2026-12-05', 7.5, 'CORNER SHOP 123456', { pending_transaction_id: 't1' })];
+    raw = update();
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows).toHaveLength(1);
+    expect(t.w.rows[0]).toMatchObject({ id: 'row-hand', amountCents: -750, batch: BANK_BATCH, categoryId: 'cat-hand' });
+    expect(t.logs.join('\n')).toMatch(/1 typed in before/);
+  });
+
+  it('agrees with the phone: whoever is second finds nothing to do', async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    t.b.key = key;
+    t.w.rows.push(typed('row-hand', '2026-12-06', 6.5, 1));
+    t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP')];
+    const asked = await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    const raw = update();
+    await t.hook(raw, await sign(raw));
+    const app: AppData = { ...seed(), transactions: t.w.rows.map(({ updatedAt: _u, deleted: _d, ...r }) => r) as never };
+    expect(takePurchases(app, asked.json.purchases, '2026-12-08')).toMatchObject({ added: 0, changed: 0, removed: 0, replaced: 0 });
   });
 });

@@ -5,6 +5,7 @@
 import { randomId } from './actions';
 import { diffDays, isDate, makeDate } from './dates';
 import { findOverlap } from './overlap';
+import { isManualKey } from '../../supabase/functions/_shared/purchases';
 import type { AppData, CategoryRule, ColumnMap, ImportMapping, ISODate, Transaction } from './types';
 import { UNCATEGORIZED_ID } from './types';
 
@@ -202,7 +203,8 @@ export interface PreviewRow extends ParsedRow {
 
 export function previewRows(data: AppData, rows: ParsedRow[]): PreviewRow[] {
   const keys = new Set(data.transactions.map((t) => t.dedupeKey).filter(Boolean));
-  const manual = data.transactions.filter((t) => t.source !== 'import');
+  // typed in by hand: no source, or a key that says so
+  const manual = data.transactions.filter((t) => t.source !== 'import' || isManualKey(t.dedupeKey));
   // rows the connected bank already brought in: the same charge is not saved a second time
   const synced = findOverlap(
     rows.filter((r) => !r.skip && !keys.has(r.key)).map((r) => ({ id: String(r.line), date: r.date!, amountCents: r.amountCents!, description: r.description })),

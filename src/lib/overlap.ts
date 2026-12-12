@@ -6,30 +6,14 @@
 
 import { diffDays } from './dates';
 import type { ISODate } from './types';
+import { similarText } from '../../supabase/functions/_shared/purchases';
+
+export { nameWords, similarText } from '../../supabase/functions/_shared/purchases';
 
 /** How far apart the bank's day and the file's day for one charge may be. */
 export const OVERLAP_DAYS = 3;
 
 export interface OverlapItem { id: string; date: ISODate; amountCents: number; description: string }
-
-// words every bank adds, which say nothing about where the money went
-const NOISE = new Set([
-  'pos', 'debit', 'credit', 'card', 'purchase', 'payment', 'pmt', 'ach', 'web', 'online', 'recurring', 'visa', 'check', 'checkcard',
-  'the', 'and', 'inc', 'llc', 'com', 'www', 'pending', 'withdrawal', 'deposit', 'transfer', 'from',
-]);
-
-/** The words of a description that name the place: letters only, three or more, the bank's own filler left out. */
-export const nameWords = (description: string): string[] =>
-  [...new Set(description.toLowerCase().replace(/[^a-z]+/g, ' ').split(' ').filter((w) => w.length >= 3 && !NOISE.has(w)))];
-
-/** Whether two descriptions are for the same place: they share at least half the words of the shorter one. */
-export function similarText(a: string, b: string): boolean {
-  const first = nameWords(a);
-  const second = new Set(nameWords(b));
-  if (!first.length || !second.size) return false;
-  const shared = first.filter((w) => second.has(w)).length;
-  return shared > 0 && shared * 2 >= Math.min(first.length, second.size);
-}
 
 export interface Overlap {
   /** Each new row that is already kept, with the id of the row that holds it. */

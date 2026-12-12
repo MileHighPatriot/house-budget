@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomId, upsert } from '../src/lib/actions';
 import type { BankPurchase, PurchaseFeed } from '../src/lib/bank';
-import { isBankRow, takePurchases } from '../src/lib/bankPurchases';
+import { isBankRow, isHandEntered, takePurchases, waitingManual } from '../src/lib/bankPurchases';
 import { chargeSync, chargeSyncLine, forgetChargeSync, noteCharges, readChargeSync } from '../src/lib/chargeSync';
 import { addRule, buildRows, previewRows, readTable } from '../src/lib/csv';
 import { forecast } from '../src/lib/forecast';
@@ -151,6 +151,88 @@ describe('charges and deposits come in from the bank', () => {
     const took = takePurchases(start, feed(bought('2026-12-05', 80, 'BIG GROCER')), today).data;
     // a pull that was held back or failed hands the app no list: the entries are as they were
     expect(takePurchases(took, { since: '2026-12-09', rows: [] }, today).data).toBe(took);
+  });
+});
+
+describe('a charge typed in by hand before the bank reported it', () => {
+  let m = 0;
+  /** An entry as it is stored when typed in by hand: the source says "import", the key says "manual:". */
+  const typed = (date: string, dollars: number, merchant: string, extra: Partial<Transaction> = {}): Transaction => ({
+    id: randomId(), date, amountCents: -cents(dollars), note: '', description: merchant, source: 'import',
+    dedupeKey: `manual:${date}-${merchant.toLowerCase().replace(/ /g, '-')}-${m++}`, batch: 'Manual, pending', ...extra,
+  });
+  const withRows = (...rows: Transaction[]): AppData => rows.reduce((d, r) => upsert(d, 'transactions', r), start);
+
+  it('is told from a bank row by its key, not its source', () => {
+    const row = typed('2026-12-05', 9, 'Bean Hut');
+    expect(isHandEntered(row)).toBe(true);
+    expect(isHandEntered({ source: 'import', dedupeKey: 'bank:abc' })).toBe(false);
+    expect(isHandEntered({ dedupeKey: undefined })).toBe(true);
+  });
+
+  it('becomes the bank charge in place: one row, the same id, category and match, the bank key', () => {
+    const groceries = start.categories.find((c) => !c.kind)!;
+    const lawn = weekly('Lawn', 9);
+    const row = typed('2026-12-06', 9, 'Bean Hut', { categoryId: groceries.id });
+    let data = upsert(withRows(row), 'obligations', lawn);
+    data = confirmMatch(data, row.id, { type: 'bill', obligationId: lawn.id, dueDate: FRI });
+    const p = bought('2026-12-05', 9, 'POS DEBIT BEAN HUT #### DENVER', { pending: true, account: 'Checking' });
+    const took = takePurchases(data, feed(p), today);
+    expect(took).toMatchObject({ added: 0, replaced: 1, changed: 0, removed: 0 });
+    expect(took.data.transactions).toHaveLength(1);
+    expect(took.data.transactions[0]).toMatchObject({
+      id: row.id, categoryId: groceries.id, amountCents: -900, date: '2026-12-05', description: 'POS DEBIT BEAN HUT #### DENVER',
+      dedupeKey: `bank:${p.id}`, batch: PENDING_BATCH, source: 'import',
+    });
+    expect(took.data.matches.map((x) => x.rowId)).toEqual([row.id]);
+    expect(waitingManual(took.data)).toEqual([]);
+    // the next pull adds no second copy, and a posted charge still follows on the same row
+    const again = takePurchases(took.data, feed(p), today);
+    expect(again.data).toBe(took.data);
+    const posted = takePurchases(took.data, feed({ ...p, pending: false, cents: 950 }), today);
+    expect(posted).toMatchObject({ added: 0, replaced: 0, changed: 1 });
+    expect(posted.data.transactions).toHaveLength(1);
+    expect(posted.data.transactions[0]).toMatchObject({ id: row.id, amountCents: -950, batch: BANK_BATCH, categoryId: groceries.id, dedupeKey: `bank:${p.id}` });
+    // and if the bank drops it while pending, that one row goes
+    expect(takePurchases(took.data, feed(), today)).toMatchObject({ removed: 1 });
+  });
+
+  it('pairs three identical rows on one day with three bank charges: still three rows', () => {
+    const rows = [typed('2026-12-05', 4.5, 'Bean Hut'), typed('2026-12-05', 4.5, 'Bean Hut'), typed('2026-12-05', 4.5, 'Bean Hut')];
+    const charges = [bought('2026-12-05', 4.5, 'BEAN HUT'), bought('2026-12-05', 4.5, 'BEAN HUT'), bought('2026-12-06', 4.5, 'BEAN HUT')];
+    const took = takePurchases(withRows(...rows), feed(...charges), today);
+    expect(took).toMatchObject({ added: 0, replaced: 3 });
+    expect(took.data.transactions.map((t) => t.id).sort()).toEqual(rows.map((r) => r.id).sort());
+    expect(new Set(took.data.transactions.map((t) => t.dedupeKey))).toEqual(new Set(charges.map((c) => `bank:${c.id}`)));
+    expect(takePurchases(took.data, feed(...charges), today).data).toBe(took.data);
+  });
+
+  it('with only two bank charges, replaces two and leaves one hand-entered row as it is', () => {
+    const rows = [typed('2026-12-05', 4.5, 'Bean Hut'), typed('2026-12-05', 4.5, 'Bean Hut'), typed('2026-12-05', 4.5, 'Bean Hut')];
+    const took = takePurchases(withRows(...rows), feed(bought('2026-12-05', 4.5, 'BEAN HUT'), bought('2026-12-05', 4.5, 'BEAN HUT')), today);
+    expect(took).toMatchObject({ added: 0, replaced: 2 });
+    expect(took.data.transactions).toHaveLength(3);
+    const left = waitingManual(took.data);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toEqual(rows.find((r) => r.id === left[0].id));
+  });
+
+  it('pairs the oldest hand-entered row first, and leaves alone another amount, another place or a day too far', () => {
+    const old = typed('2026-12-03', 4.5, 'Bean Hut');
+    const newer = typed('2026-12-05', 4.5, 'Bean Hut');
+    const took = takePurchases(withRows(newer, old), feed(bought('2026-12-04', 4.5, 'BEAN HUT')), today);
+    expect(waitingManual(took.data).map((t) => t.id)).toEqual([newer.id]);
+    const others = [typed('2026-12-05', 4.51, 'Bean Hut'), typed('2026-12-05', 4.5, 'Hardware Barn'), typed('2026-11-30', 4.5, 'Bean Hut')];
+    const none = takePurchases(withRows(...others), feed(bought('2026-12-05', 4.5, 'BEAN HUT')), today);
+    expect(none).toMatchObject({ added: 1, replaced: 0 });
+    expect(waitingManual(none.data)).toHaveLength(3);
+  });
+
+  it('puts a hand-entered purchase at a tab store on the tab once the bank reports it, counted once', () => {
+    const row = typed('2026-12-06', 6.5, 'Corner Shop');
+    const took = takePurchases(withRows(row), feed(bought('2026-12-06', 6.5, 'CORNER SHOP ####')), today);
+    expect(took.data.transactions).toHaveLength(1);
+    expect(tabPeriod(took.data, snacks.id, today)).toMatchObject({ spentCents: 650, leftCents: 3350 });
   });
 });
 

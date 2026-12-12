@@ -15,7 +15,7 @@
 // house_budget schema only.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { maskDigits, weekKey, type TabRule } from './logic.ts';
+import { isManualKey, MANUAL_KEY, maskDigits, purchaseIdOf, weekKey, type TabRule } from './logic.ts';
 import { handle, Refused, type Deps, type KeptRow, type Store } from './serve.ts';
 
 function keyFrom(dictionary: string | undefined, legacy: string | undefined): string {
@@ -143,20 +143,41 @@ function store(db: Db): Store {
       return (got.data ?? []).map((o: Db) => weekKey(o.obligation_id, o.due_date));
     },
     async keptRows(householdId, ids, since) {
-      const columns = 'id, entry_date, amount_cents, batch, bought_at, deleted_at, updated_at';
-      const [byId, pending] = await Promise.all([
-        ids.length ? db.from('transactions').select(columns).eq('household_id', householdId).in('id', ids) : Promise.resolve({ data: [], error: null }),
+      const columns = 'id, entry_date, amount_cents, batch, bought_at, dedupe_key, deleted_at, updated_at';
+      const none = Promise.resolve({ data: [], error: null });
+      const [byId, byKey, pending] = await Promise.all([
+        ids.length ? db.from('transactions').select(columns).eq('household_id', householdId).in('id', ids) : none,
+        // a hand-entered entry the bank later reported keeps its own id: it is found by its key
+        ids.length ? db.from('transactions').select(columns).eq('household_id', householdId).in('dedupe_key', ids.map((id) => `bank:${id}`)) : none,
         db.from('transactions').select(columns).eq('household_id', householdId).is('deleted_at', null).eq('batch', 'Bank, pending').gte('entry_date', since),
       ]);
-      check(byId.error); check(pending.error);
+      check(byId.error); check(byKey.error); check(pending.error);
       const rows = new Map<string, KeptRow>();
-      for (const r of [...(byId.data ?? []), ...(pending.data ?? [])]) {
-        rows.set(r.id, {
-          id: r.id, date: r.entry_date, amountCents: Number(r.amount_cents), batch: r.batch, boughtAt: r.bought_at,
+      for (const r of [...(byId.data ?? []), ...(byKey.data ?? []), ...(pending.data ?? [])]) {
+        const id = purchaseIdOf({ id: r.id, dedupeKey: r.dedupe_key });
+        const had = rows.get(id);
+        // one that is not deleted wins over a deleted one for the same purchase
+        if (had && !had.deleted) continue;
+        rows.set(id, {
+          id, ...(id !== r.id ? { rowId: r.id } : {}), date: r.entry_date, amountCents: Number(r.amount_cents), batch: r.batch, boughtAt: r.bought_at,
           deleted: !!r.deleted_at, updatedAt: r.updated_at,
         });
       }
       return [...rows.values()];
+    },
+    async manualRows(householdId) {
+      const got = await db.from('transactions').select('id, entry_date, amount_cents, description, note, dedupe_key')
+        .eq('household_id', householdId).is('deleted_at', null).like('dedupe_key', `${MANUAL_KEY}%`);
+      check(got.error);
+      return (got.data ?? []).filter((r: Db) => isManualKey(r.dedupe_key))
+        .map((r: Db) => ({ id: r.id, date: r.entry_date, amountCents: Number(r.amount_cents), text: r.description || r.note || '' }));
+    },
+    async adoptRow(householdId, row, stamp) {
+      // only while it is still a hand-entered entry: a phone may have done this a moment ago
+      check((await db.from('transactions').update({
+        entry_date: row.date, description: row.description, dedupe_key: row.dedupeKey, batch: row.batch,
+        ...(row.boughtAt ? { bought_at: row.boughtAt } : {}), updated_at: stamp, updated_by: null,
+      }).eq('id', row.rowId).eq('household_id', householdId).is('deleted_at', null).like('dedupe_key', `${MANUAL_KEY}%`)).error);
     },
     async addRows(householdId, rows, stamp) {
       const made = rows.map((r) => ({

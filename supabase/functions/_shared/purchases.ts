@@ -53,9 +53,58 @@ export function purchaseRecord(p: Purchase, categoryId?: string | null): BankRec
   };
 }
 
+// --- telling whether two descriptions are for the same place ---
+
+// words every bank adds, which say nothing about where the money went
+const NOISE = new Set([
+  'pos', 'debit', 'credit', 'card', 'purchase', 'payment', 'pmt', 'ach', 'web', 'online', 'recurring', 'visa', 'check', 'checkcard',
+  'the', 'and', 'inc', 'llc', 'com', 'www', 'pending', 'withdrawal', 'deposit', 'transfer', 'from',
+]);
+
+/** The words of a description that name the place: letters only, three or more, the bank's own filler left out. */
+export const nameWords = (description: string): string[] =>
+  [...new Set(description.toLowerCase().replace(/[^a-z]+/g, ' ').split(' ').filter((w) => w.length >= 3 && !NOISE.has(w)))];
+
+/** Whether two descriptions are for the same place: they share at least half the words of the shorter one. */
+export function similarText(a: string, b: string): boolean {
+  const first = nameWords(a);
+  const second = new Set(nameWords(b));
+  if (!first.length || !second.size) return false;
+  const shared = first.filter((w) => second.has(w)).length;
+  return shared > 0 && shared * 2 >= Math.min(first.length, second.size);
+}
+
+/** Two rows for one charge are at most this many days apart. */
+export const SAME_CHARGE_GAP_DAYS = 3;
+const daysApart = (a: string, b: string): number =>
+  Math.abs(Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / (24 * 60 * 60 * 1000)));
+
+// --- entries typed in by hand ---
+
+/** An entry typed in by hand has a key that starts with this. (Its source says "import", as every stored source must.) */
+export const MANUAL_KEY = 'manual:';
+export const isManualKey = (dedupeKey: string | null | undefined): boolean => String(dedupeKey ?? '').startsWith(MANUAL_KEY);
+
+/** A hand-entered entry, as much of it as pairing needs. "text" is what was typed for the place. */
+export interface ManualRow { id: string; date: string; amountCents: number; text: string }
+
+/** A hand-entered entry that the bank has now reported: the entry stays, and takes the bank's day, text and marks. */
+export interface BankAdopt {
+  /** The hand-entered entry. Its id, category and match stay. */
+  rowId: string;
+  date: string;
+  description: string;
+  dedupeKey: string;
+  batch: string;
+  boughtAt?: string;
+}
+
 /** What is already kept of a purchase. "deleted" means it was removed here and must stay removed. */
 export interface StoredBankRow {
+  /** Our id for the purchase: the entry's own id, or for a hand-entered entry the bank later reported, the id in its key. */
   id: string;
+  /** The entry's own id, when it is not the purchase's. */
+  rowId?: string;
   date: string;
   amountCents: number;
   batch?: string | null;
@@ -64,6 +113,7 @@ export interface StoredBankRow {
 }
 
 export interface BankChange {
+  /** The entry's own id. */
   id: string;
   date: string;
   amountCents: number;
@@ -74,7 +124,12 @@ export interface BankChange {
   moved: boolean;
 }
 
-export interface BankPlan { add: BankRecord[]; change: BankChange[]; remove: string[] }
+/** "remove" holds entry ids. */
+export interface BankPlan { add: BankRecord[]; change: BankChange[]; remove: string[]; adopt: BankAdopt[] }
+
+/** The purchase a kept entry holds, going by its key: "bank:" and our id for the purchase. */
+export const purchaseIdOf = (row: { id: string; dedupeKey?: string | null }): string =>
+  String(row.dedupeKey ?? '').startsWith('bank:') ? String(row.dedupeKey).slice(5) : row.id;
 
 /**
  * What to do with the bank's list of purchases, given what is kept.
@@ -84,18 +139,25 @@ export interface BankPlan { add: BankRecord[]; change: BankChange[]; remove: str
  * - A purchase that was deleted stays deleted.
  * - When the bank changes one (a pending purchase posts, a tip is added), the entry follows.
  * - A pending purchase the bank no longer reports is taken out.
+ * - A purchase that was typed in by hand first (same amount, same place, at
+ *   most three days apart) is that entry: the entry is kept and takes the
+ *   bank's day, text and marks. Hand-entered entries pair with purchases one
+ *   to one, oldest first; an entry with no purchase stays as it is.
  */
 export function planBankRows(
   feed: { since: string; rows: Purchase[] }, stored: StoredBankRow[], categoryFor: (p: Purchase) => { categoryId?: string | null } | undefined,
+  manual: ManualRow[] = [],
 ): BankPlan {
-  const plan: BankPlan = { add: [], change: [], remove: [] };
+  const plan: BankPlan = { add: [], change: [], remove: [], adopt: [] };
+  const waiting = [...manual].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const adopted = new Set<string>();
   const reported = new Set(feed.rows.map((p) => p.id));
   const kept = new Map(stored.map((r) => [r.id, r]));
   for (const row of stored) {
-    if (!row.deleted && row.batch === PENDING_BATCH && row.date >= feed.since && !reported.has(row.id)) plan.remove.push(row.id);
+    if (!row.deleted && row.batch === PENDING_BATCH && row.date >= feed.since && !reported.has(row.id)) plan.remove.push(row.rowId ?? row.id);
   }
   const seen = new Set<string>();
-  for (const p of feed.rows) {
+  for (const p of [...feed.rows].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))) {
     if (seen.has(p.id)) continue;
     seen.add(p.id);
     const had = kept.get(p.id);
@@ -106,8 +168,19 @@ export function planBankRows(
       const timed = !!rec.boughtAt && rec.boughtAt !== instant(had.boughtAt);
       if (!moved && had.batch === rec.batch && !timed) continue;
       plan.change.push({
-        id: rec.id, date: rec.date, amountCents: rec.amountCents, description: rec.description, batch: rec.batch,
+        id: had.rowId ?? rec.id, date: rec.date, amountCents: rec.amountCents, description: rec.description, batch: rec.batch,
         ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}), moved,
+      });
+      continue;
+    }
+    const rec = purchaseRecord(p);
+    const typed = waiting.find((m) =>
+      !adopted.has(m.id) && m.amountCents === rec.amountCents && daysApart(m.date, rec.date) <= SAME_CHARGE_GAP_DAYS && similarText(m.text, rec.description));
+    if (typed) {
+      adopted.add(typed.id);
+      plan.adopt.push({
+        rowId: typed.id, date: rec.date, description: rec.description, dedupeKey: rec.dedupeKey, batch: rec.batch,
+        ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}),
       });
       continue;
     }

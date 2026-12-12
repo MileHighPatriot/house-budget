@@ -104,7 +104,7 @@ export function App() {
           // every charge and deposit becomes an entry, and purchases at a spending tab's stores go on the tab
           store.update((d) => {
             const took = takePurchases(d, purchases, todayNow());
-            moved = took.added + took.changed + took.removed + took.logged.length > 0;
+            moved = took.added + took.changed + took.removed + took.replaced + took.logged.length > 0;
             said = autoLogText(took.logged);
             return moved ? took.data : d;
           });

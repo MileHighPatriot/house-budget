@@ -36,7 +36,7 @@ export function BankCard() {
           let said = '';
           ctx.update((d) => {
             const took = takePurchases(d, feed, ctx.today);
-            moved = took.added + took.changed + took.removed + took.logged.length > 0;
+            moved = took.added + took.changed + took.removed + took.replaced + took.logged.length > 0;
             said = autoLogText(took.logged);
             return moved ? took.data : d;
           });
