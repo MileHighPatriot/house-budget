@@ -84,7 +84,7 @@ function store(db: Db): Store {
     async removeItem(id) { check((await db.from('bank_items').delete().eq('id', id)).error); },
     async setNeedsSignIn(id, needs) { check((await db.from('bank_items').update({ needs_sign_in: needs }).eq('id', id)).error); },
     async accounts(householdId) {
-      const got = await db.from('bank_accounts').select('id, item_id, link_account, label, kind, counts, last_cents, last_at').eq('household_id', householdId);
+      const got = await db.from('bank_accounts').select('id, item_id, link_account, label, kind, counts, sync_charges, last_cents, last_at').eq('household_id', householdId);
       check(got.error);
       return got.data ?? [];
     },
@@ -92,6 +92,9 @@ function store(db: Db): Store {
     async saveAccount(row) { check((await db.from('bank_accounts').upsert(row, { onConflict: 'item_id,link_account' })).error); },
     async setCounts(householdId, accountId, counts) {
       check((await db.from('bank_accounts').update({ counts }).eq('id', accountId).eq('household_id', householdId)).error);
+    },
+    async setSyncCharges(householdId, accountId, sync) {
+      check((await db.from('bank_accounts').update({ sync_charges: sync }).eq('id', accountId).eq('household_id', householdId)).error);
     },
     async state(householdId) {
       const got = await db.from('bank_state').select('refreshed_at, last_error').eq('household_id', householdId).maybeSingle();

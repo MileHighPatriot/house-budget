@@ -20,7 +20,12 @@ export interface ItemRow { id: string; access_token: string; needs_sign_in: bool
 export interface AccountRow {
   id: string; item_id: string; link_account: string; label: string; kind: string; counts: boolean;
   last_cents: number | null; last_at: string | null;
+  /** Whether its charges come in. Empty: it follows "counts". Only ever asked of a ticked account. */
+  sync_charges?: boolean | null;
 }
+
+/** Whether an account's charges and deposits are brought in: it is ticked, and its charges were not switched off. The balance goes by the tick alone. */
+export const syncsCharges = (a: Pick<AccountRow, 'counts' | 'sync_charges'>): boolean => a.counts && a.sync_charges !== false;
 export interface AppAccountRow { id: string; balance_cents: number; balance_as_of: string; updated_at: string }
 /** A kept purchase as the database has it. */
 export interface KeptRow extends StoredBankRow { updatedAt: string }
@@ -39,6 +44,8 @@ export interface Store {
   /** By bank and the service's account id. "counts" is left as it is. */
   saveAccount(row: { item_id: string; household_id: string; link_account: string; label: string; kind: string; last_cents: number | null; last_at: string }): Promise<void>;
   setCounts(householdId: string, accountId: unknown, counts: boolean): Promise<void>;
+  /** Whether this account's charges come in. Its tick and its balance are left as they are. */
+  setSyncCharges(householdId: string, accountId: unknown, sync: boolean): Promise<void>;
   state(householdId: string): Promise<{ refreshed_at: string | null; last_error: string } | null>;
   saveState(householdId: string, refreshedAt: string, lastError: string): Promise<void>;
   /**
@@ -121,7 +128,7 @@ async function status(deps: Deps, householdId: string) {
     banks: items.map((item) => ({
       id: item.id, name: item.bank_name ?? '', needsSignIn: item.needs_sign_in,
       accounts: accounts.filter((a) => a.item_id === item.id).sort((a, b) => a.label.localeCompare(b.label)).map((a) => ({
-        id: a.id, label: a.label, kind: a.kind, counts: a.counts, cents: a.last_cents, at: a.last_at,
+        id: a.id, label: a.label, kind: a.kind, counts: a.counts, syncCharges: a.sync_charges !== false, cents: a.last_cents, at: a.last_at,
       })),
     })),
     refreshedAt: state?.refreshed_at ?? null,
@@ -226,7 +233,8 @@ async function purchases(deps: Deps, householdId: string): Promise<{ since: stri
   // per ticked account: what came back, how much of it was pending, and what was left out and why
   const tallies = new Map<string, { label: string; ids: Set<string>; read: number; tally: PullTally }>();
   for (const item of items) {
-    const mine = accounts.filter((a) => a.item_id === item.id && a.counts);
+    // ticked, and its charges not switched off. Nothing is asked for, read or kept for any other account.
+    const mine = accounts.filter((a) => a.item_id === item.id && syncsCharges(a));
     if (!mine.length) continue;
     const labels = new Map(mine.map((a) => [a.link_account, a.label]));
     for (const a of mine) tallies.set(a.link_account, { label: a.label, ids: new Set(), read: 0, tally: { returned: 0, pending: 0, kept: 0, dropped: {} } });
@@ -438,6 +446,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
       case 'set-counts':
         await deps.store.setCounts(householdId, body.accountId, body.counts === true);
         wrote = await applyTotal(deps, householdId, body.appAccountId);
+        break;
+
+      case 'set-sync-charges':
+        // the balance is not touched: it goes by the tick alone
+        await deps.store.setSyncCharges(householdId, body.accountId, body.sync === true);
         break;
 
       case 'refresh':

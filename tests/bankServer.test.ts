@@ -13,6 +13,7 @@ import {
 import { isManualKey, purchaseIdOf } from '../supabase/functions/house-budget-bank/logic';
 import {
   forgetKeys, handle, KEY_CACHE_MAX, Refused, UNKNOWN_KEY_MS, WEBHOOK_MAX_BYTES, type AccountRow, type Deps, type ItemRow, type KeptRow, type Store,
+  syncsCharges,
 } from '../supabase/functions/house-budget-bank/serve';
 import { firstTabWeek, tabWeekStart } from '../src/lib/tabs';
 import { cents, seed } from './helpers';
@@ -96,6 +97,7 @@ function storeOf(w: World): Store {
       if (had) Object.assign(had, row); else w.accounts.push({ id: `acct-${w.accounts.length + 1}`, counts: false, ...row });
     },
     setCounts: async (hid, id, counts) => { const a = w.accounts.find((x) => x.household_id === hid && x.id === id); if (a) a.counts = counts; },
+    setSyncCharges: async (hid, id, sync) => { const a = w.accounts.find((x) => x.household_id === hid && x.id === id); if (a) a.sync_charges = sync; },
     state: async (hid) => w.state[hid] ?? null,
     saveState: async (hid, refreshed_at, last_error) => { w.state[hid] = { refreshed_at, last_error }; },
     // checked and set in one step, as the database does it
@@ -496,6 +498,7 @@ describe('every request but the webhook needs a sign-in and a household', () => 
   const actions = [
     { action: 'status' }, { action: 'link-token' }, { action: 'link-token', bankId: 'bank-1' }, { action: 'connect', publicToken: 'public' },
     { action: 'signed-in-again', bankId: 'bank-1', appAccountId: 'app-1' }, { action: 'set-counts', accountId: 'acct-row', counts: false, appAccountId: 'app-1' },
+    { action: 'set-sync-charges', accountId: 'acct-row', sync: false },
     { action: 'refresh', force: true, appAccountId: 'app-1', purchases: true }, { action: 'disconnect', bankId: 'bank-1' },
     { action: 'webhook' }, { action: 'nonsense' }, {},
   ];
@@ -777,5 +780,70 @@ describe('what a pull came to, in the log', () => {
     const t = setup();
     await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
     expect(t.logs.filter((l) => l.startsWith('charges: '))).toEqual(['charges: Checking: 0 returned, 0 pending, 0 kept, 0 dropped']);
+  });
+});
+
+describe('an account whose charges are switched off', () => {
+  const second = { id: 'acct-row-2', household_id: HOME, item_id: 'bank-1', link_account: 'acct-2', label: 'Spare', kind: 'checking', counts: true, last_cents: 900, last_at: null };
+  const both = () => [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP'), { ...buy('t2', '2026-12-06', 9, 'BEAN HUT'), account_id: 'acct-2' }];
+
+  it('says each ticked account syncs until it is switched off: empty behaves like on', async () => {
+    const t = setup();
+    t.w.accounts.push({ ...second });
+    t.b.transactions = both();
+    const first = await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    expect(first.json.banks[0].accounts.map((a: { label: string; syncCharges: boolean }) => [a.label, a.syncCharges])).toEqual([['Checking', true], ['Spare', true]]);
+    expect(first.json.purchases.rows.map((r: { account: string }) => r.account).sort()).toEqual(['Checking', 'Spare']);
+    // true is the same as empty
+    await t.call({ action: 'set-sync-charges', accountId: 'acct-row-2', sync: true });
+    const on = await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    expect(on.json.purchases.rows).toHaveLength(2);
+  });
+
+  it('is skipped: nothing is asked for, read, logged or kept for it, while its balance still counts', async () => {
+    const t = setup();
+    t.w.accounts.push({ ...second });
+    t.b.transactions = both();
+    const off = await t.call({ action: 'set-sync-charges', accountId: 'acct-row-2', sync: false });
+    expect(off.status).toBe(200);
+    expect(off.json.banks[0].accounts.map((a: { label: string; counts: boolean; syncCharges: boolean }) => [a.label, a.counts, a.syncCharges])).toEqual([['Checking', true, true], ['Spare', true, false]]);
+    t.b.unfiltered = true; // even if the service sent everything
+    t.logs.length = 0;
+    const res = await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    expect(res.json.purchases.rows.map((r: { account: string }) => r.account)).toEqual(['Checking']);
+    const asked = t.b.calls.filter((c) => c.path === '/transactions/get').map((c) => (c.body.options as { account_ids: string[] }).account_ids);
+    expect(asked.every((ids) => ids.length === 1 && ids[0] === 'acct-1')).toBe(true);
+    expect(t.logs.filter((l) => l.startsWith('charges: '))).toEqual(['charges: Checking: 1 returned, 0 pending, 1 kept, 0 dropped']);
+    // the balance goes by the tick alone: the account is still ticked and still refreshed
+    expect(t.w.accounts.find((a) => a.id === 'acct-row-2')).toMatchObject({ counts: true, sync_charges: false });
+    expect(t.b.calls.some((c) => c.path === '/accounts/balance/get')).toBe(true);
+    expect(res.json.banks[0].accounts.find((a: { label: string }) => a.label === 'Spare').counts).toBe(true);
+  });
+
+  it('switching it off touches only that account, and never its tick', async () => {
+    const t = setup();
+    t.w.accounts.push({ ...second });
+    const before = JSON.stringify(t.w.accounts[0]);
+    await t.call({ action: 'set-sync-charges', accountId: 'acct-row-2', sync: false });
+    expect(JSON.stringify(t.w.accounts[0])).toBe(before);
+    expect(syncsCharges({ counts: true, sync_charges: null })).toBe(true);
+    expect(syncsCharges({ counts: true })).toBe(true);
+    expect(syncsCharges({ counts: true, sync_charges: false })).toBe(false);
+    expect(syncsCharges({ counts: false, sync_charges: true })).toBe(false);
+  });
+
+  it('a purchase that was deleted here is never kept again by the server', async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    t.b.key = key;
+    t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP')];
+    let raw = update();
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows.filter((r) => !r.deleted)).toHaveLength(1);
+    t.w.rows[0].deleted = true;
+    raw = update('SYNC_UPDATES_AVAILABLE');
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows).toHaveLength(1);
+    expect(t.w.rows[0].deleted).toBe(true);
   });
 });
