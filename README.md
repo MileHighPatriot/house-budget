@@ -33,8 +33,6 @@ npm run mockup          # the whole app filled with a made-up household, to clic
 npm run mockup:build    # the same, as one file: dist-mockup/mockup.html
 ```
 
-Home also has one what-if switch, off by default: an expected tax refund of $5,000 on March 15. While it is on, the month lights, chart and heatmap add that money and say plainly that they show an estimate. It is never stored and resets to off on every load; the tape at the top always shows the real forecast.
-
 The demo page (`mockup.html`) is separate from the app, has no sign-in and never reaches the database. The app's own build does not include it.
 
 ## Test it

@@ -50,7 +50,7 @@
 .mc-side { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); align-content: start; }
 @media (min-width: 1000px) {
   .mc-board { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; }
-  .mc-months, .mc-whatif { grid-column: 1 / -1; }
+  .mc-months { grid-column: 1 / -1; }
 }
 
 /* month status row */
@@ -144,14 +144,3 @@ button.mc-cell:hover { outline: 1px solid var(--text); outline-offset: 1px; }
   .mc-ticker-run[aria-hidden] { display: none; }
   .mc-led.red { animation: none; }
 }
-
-/* what-if switch: an estimate layered on the board, never stored */
-.mc-whatif { border: 1px dashed var(--line-2); background: var(--panel); padding: 4px 12px 8px; }
-.mc-whatif .switch { margin-bottom: 0; }
-.mc-whatif-tag { display: inline-block; margin-right: 9px; padding: 1px 6px; font-size: 10px; font-weight: 600; letter-spacing: 0.14em; color: var(--bg); background: var(--amber); }
-.mc-whatif-note { margin: 0; font-size: 11px; color: var(--dim); }
-.mc-whatif-note b { color: var(--amber); font-weight: 600; letter-spacing: 0.06em; }
-.mc-board.whatif .mc-whatif { border-color: var(--amber); box-shadow: 0 0 14px rgba(255, 184, 74, 0.18); }
-.mc-board.whatif .mc-whatif .switch[aria-checked='true'] i { border-color: var(--amber); box-shadow: 0 0 10px rgba(255, 184, 74, 0.35); }
-.mc-board.whatif .mc-whatif .switch[aria-checked='true'] i::after { background: var(--amber); }
-.mc-board.whatif .mc-months, .mc-board.whatif .card { outline: 1px dashed rgba(255, 184, 74, 0.55); outline-offset: -1px; }
