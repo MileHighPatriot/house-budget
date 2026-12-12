@@ -119,12 +119,12 @@ export async function purchaseId(householdId: string, linkId: string): Promise<s
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/** One reported transaction as a purchase, or null when it is not money out or has no usable day. */
+/** One reported transaction as a charge (a plus) or a deposit (a minus), or null when it is for nothing or has no usable day. */
 export async function toPurchase(householdId: string, tx: ReportedPurchase, account: string): Promise<Purchase | null> {
   const cents = toCents(tx.amount);
   const date = tx.authorized_date || tx.date || '';
-  // the service reports money out as a plus
-  if (cents === null || cents <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !tx.transaction_id) return null;
+  // the service reports money out as a plus and money in as a minus
+  if (cents === null || cents === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !tx.transaction_id) return null;
   const name = maskLongDigits(tx.name);
   const merchant = maskLongDigits(tx.merchant_name);
   const description = merchant && !name.toLowerCase().includes(merchant.toLowerCase()) ? `${name} ${merchant}`.trim() : name;
@@ -185,13 +185,13 @@ export function ruleFor(rules: TabRule[], description: string): TabRule | undefi
 export const weekKey = (billId: string, weekStart: string): string => `${billId}|${weekStart}`;
 
 /**
- * The tab a purchase counts on: a match word is in it, it is not dated after
+ * The tab a purchase counts on: it is money out, a match word is in it, it is not dated after
  * today, its week is on or after the tab's first, and that week was not
  * settled by hand (marked paid, skipped and so on).
  */
 export function tabRuleFor(rules: TabRule[], settled: Set<string>, today: string, p: Purchase): TabRule | undefined {
   const rule = ruleFor(rules, p.description);
-  if (!rule || p.date > today) return undefined;
+  if (!rule || p.cents <= 0 || p.date > today) return undefined;
   const week = ruleWeekStart(rule.anchor, p.date);
   return week >= firstRuleWeek(rule) && !settled.has(weekKey(rule.id, week)) ? rule : undefined;
 }

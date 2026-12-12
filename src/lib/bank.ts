@@ -5,6 +5,7 @@
 // Sign-in to the bank happens on the bank link service's own screen: this
 // app never sees a bank password, a token or an account number.
 
+import { chargeSync, noteCharges } from './chargeSync';
 import { supabase } from './remote/supabase';
 import type { ISODate } from './types';
 
@@ -32,17 +33,17 @@ export interface BankStatus {
   lastError: string;
   /** This call changed the app's balance. */
   wrote?: boolean;
-  /** Asked for with a refresh: recent card purchases from the ticked accounts. */
+  /** Asked for with a refresh: recent charges and deposits from the ticked accounts. */
   purchases?: PurchaseFeed;
   /** Why the purchases could not be read, when they could not. */
   purchaseError?: string;
 }
 
-/** One card purchase as the server reports it. Its id is our own, never the bank link service's. */
+/** One charge or deposit as the server reports it. Its id is our own, never the bank link service's. */
 export interface BankPurchase {
   id: string;
   date: ISODate;
-  /** Money out, as a plus. */
+  /** Money out as a plus, money in as a minus. */
   cents: number;
   description: string;
   pending: boolean;
@@ -79,6 +80,8 @@ export async function bankCall(action: string, body: Record<string, unknown> = {
     throw new Error(said?.error ?? error.message);
   }
   noteBankChecked(data);
+  if (data?.purchases) noteCharges(true);
+  else if (data?.purchaseError) noteCharges(false);
   return data;
 }
 
@@ -114,22 +117,32 @@ let missing = false; // the server side is not set up: stop asking until the nex
 
 /**
  * Ask the server to fetch fresh balances and put them in the app's balance,
- * and for recent card purchases when a spending tab counts them.
+ * and for the recent charges and deposits of the ticked accounts.
  * Safe to call often: it is rate limited here and again on the server.
- * Never throws: a bank that cannot be reached just leaves the old balance.
+ * Never throws: a bank that cannot be reached just leaves the old balance
+ * and the entries as they are.
  */
 export async function refreshBalances(
-  appAccountId: string, wantPurchases = false, now = Date.now(),
+  appAccountId: string, now = Date.now(),
 ): Promise<{ wrote: boolean; purchases?: PurchaseFeed }> {
   if (!supabase || missing || now - lastAsked < CLIENT_GAP_MS) return { wrote: false };
   lastAsked = now;
   try {
-    const got = await bankCall('refresh', { appAccountId, ...(wantPurchases ? { purchases: true } : {}) });
+    const got = await bankCall('refresh', { appAccountId, purchases: true });
     return { wrote: got.wrote === true, ...(got.purchases ? { purchases: got.purchases } : {}) };
   } catch (err) {
     if (/not found|failed to send|404/i.test(String((err as Error).message))) missing = true;
+    // a bank was read here before: say that this try did not work
+    else if (chargeSync().at || chargeSync().failed) noteCharges(false);
     return { wrote: false };
   }
+}
+
+/** "Try again" on the charges line: the next ask is not held back by the gap between asks. */
+export const RETRY_EVENT = 'house-budget-ask-bank';
+export function retryCharges(): void {
+  lastAsked = 0;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(RETRY_EVENT));
 }
 
 // --- the bank link service's sign-in screen ---

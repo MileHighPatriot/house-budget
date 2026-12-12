@@ -4,6 +4,7 @@
 
 import { randomId } from './actions';
 import { diffDays, isDate, makeDate } from './dates';
+import { findOverlap } from './overlap';
 import type { AppData, CategoryRule, ColumnMap, ImportMapping, ISODate, Transaction } from './types';
 import { UNCATEGORIZED_ID } from './types';
 
@@ -193,6 +194,8 @@ export interface PreviewRow extends ParsedRow {
   alreadyImported: boolean;
   /** A hand-entered entry has the same amount within 2 days. */
   possibleDuplicate: boolean;
+  /** The connected bank already brought this charge in. */
+  fromBank: boolean;
   /** Will be saved. */
   checked: boolean;
 }
@@ -200,8 +203,14 @@ export interface PreviewRow extends ParsedRow {
 export function previewRows(data: AppData, rows: ParsedRow[]): PreviewRow[] {
   const keys = new Set(data.transactions.map((t) => t.dedupeKey).filter(Boolean));
   const manual = data.transactions.filter((t) => t.source !== 'import');
+  // rows the connected bank already brought in: the same charge is not saved a second time
+  const synced = findOverlap(
+    rows.filter((r) => !r.skip && !keys.has(r.key)).map((r) => ({ id: String(r.line), date: r.date!, amountCents: r.amountCents!, description: r.description })),
+    data.transactions.filter((t) => (t.dedupeKey ?? '').startsWith('bank:')).map((t) => ({ id: t.id, date: t.date, amountCents: t.amountCents, description: t.description ?? '' })),
+  ).pairs;
   return rows.map((row): PreviewRow => {
     const alreadyImported = !row.skip && keys.has(row.key);
+    const fromBank = synced.has(String(row.line));
     const possibleDuplicate =
       !row.skip && !alreadyImported &&
       manual.some((t) => t.amountCents === row.amountCents && Math.abs(diffDays(t.date, row.date!)) <= 2);
@@ -210,7 +219,8 @@ export function previewRows(data: AppData, rows: ParsedRow[]): PreviewRow[] {
       categoryId: applyRules(data.categoryRules, row.description),
       alreadyImported,
       possibleDuplicate,
-      checked: !row.skip && !alreadyImported && !possibleDuplicate,
+      fromBank,
+      checked: !row.skip && !alreadyImported && !possibleDuplicate && !fromBank,
     };
   });
 }

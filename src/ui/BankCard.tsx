@@ -5,6 +5,7 @@ import { fmtDay } from '../lib/dates';
 import { autoLogText } from '../lib/tabCharges';
 import { fmt } from '../lib/money';
 import { fmtInstant } from '../lib/sync';
+import { ChargesSynced } from './ChargesSynced';
 import { useApp } from './ctx';
 import { confirmSpec } from './forms';
 
@@ -70,7 +71,8 @@ export function BankCard() {
     <section className="card" data-testid="bank-card">
       <h2>Bank balances</h2>
       <p className="note">
-        Connect a bank and it reports your balance, so you do not type it in. You sign in on the bank link service’s
+        Connect a bank and it reports your balance, and the charges and deposits of the accounts you tick, so you do
+        not type them in. You sign in on the bank link service’s
         own screen: this app never sees your bank password or any account number. Easiest on a computer.
       </p>
       {status.banks.map((bank) => (
@@ -117,23 +119,24 @@ export function BankCard() {
         {!busy && status.refreshedAt ? ` Last checked ${fmtInstant(status.refreshedAt)}.` : ''}
         {!busy && status.lastError ? ` (${status.lastError})` : ''}
       </div>
+      <ChargesSynced />
       {problem && <p className="note" role="alert">{problem}</p>}
-      {status.purchaseError && <p className="note" role="alert">Card purchases could not be read: {status.purchaseError}</p>}
+      {status.purchaseError && <p className="note" role="alert">Charges could not be read: {status.purchaseError}</p>}
       {status.purchases && (
         <details data-testid="bank-purchases" style={{ marginBottom: 10 }}>
           <summary className="sub">
-            Card purchases since {fmtDay(status.purchases.since)} ({status.purchases.rows.length}). Use a word from a line as a spending tab’s match word.
+            Charges and deposits since {fmtDay(status.purchases.since)} ({status.purchases.rows.length}). Use a word from a line as a spending tab’s match word.
           </summary>
           {status.purchases.rows.length === 0 && <p className="note">The bank reported none yet. A new connection can take a day.</p>}
           <ul className="list">
             {[...status.purchases.rows].reverse().map((p) => (
               <li key={p.id} className="row between" data-purchase={p.id}>
                 <span className="sub grow">{fmtDay(p.date)} · {p.description || 'no description'}{p.at ? ` · ${fmtInstant(p.at)}` : ''}{p.pending ? ' · pending' : ''}</span>
-                <span className="num">{fmt(p.cents)}</span>
+                <span className={`num${p.cents < 0 ? ' pos' : ''}`}>{p.cents < 0 ? `+${fmt(-p.cents)}` : fmt(p.cents)}</span>
               </li>
             ))}
           </ul>
-          <p className="note">Only purchases that match a spending tab are kept. The rest are shown here and not saved.</p>
+          <p className="note">Each one is kept as an entry. A purchase that matches a spending tab also goes on that tab.</p>
         </details>
       )}
       <div className="btns">

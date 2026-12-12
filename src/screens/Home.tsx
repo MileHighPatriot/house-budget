@@ -16,6 +16,7 @@ import { PayoffLine } from '../ui/PayoffCard';
 import { LateLine } from '../ui/LateCard';
 import { TabAlerts, TabCards } from '../ui/TabSheet';
 import { NeedsMatching } from '../ui/MatchSheets';
+import { ChargesSynced } from '../ui/ChargesSynced';
 import { LastSynced } from '../ui/SyncCards';
 import { balanceSpec, confirmSpec, nextPaydays } from '../ui/forms';
 import { MissionBoard, useMission } from '../mission/Mission';
@@ -212,6 +213,7 @@ export function Home() {
               </button>
             </div>
             <div className="sub">as of {fmtAsOf(account.balanceAsOf)}</div>
+            <ChargesSynced />
             <LastSynced />
           </section>
           {!short && <ShortfallCard />}

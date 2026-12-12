@@ -54,6 +54,8 @@ interface World {
   settled: string[];
   rows: (BankRecord & { updatedAt: string; deleted?: boolean })[];
   droppedMatches: string[];
+  /** The bills each dropped match was limited to. */
+  droppedFor: string[][];
 }
 
 function world(): World {
@@ -67,6 +69,7 @@ function world(): World {
     settled: [],
     rows: [],
     droppedMatches: [],
+    droppedFor: [],
   };
 }
 
@@ -111,7 +114,7 @@ function storeOf(w: World): Store {
     addRows: async (_hid, rows, stamp) => { for (const r of rows) if (!w.rows.some((x) => x.id === r.id)) w.rows.push({ ...r, updatedAt: stamp }); },
     changeRow: async (_hid, id, patch, stamp) => { Object.assign(w.rows.find((r) => r.id === id && !r.deleted)!, patch, { updatedAt: stamp }); },
     removeRow: async (_hid, id, stamp) => { Object.assign(w.rows.find((r) => r.id === id)!, { deleted: true, updatedAt: stamp }); },
-    dropMatch: async (_hid, rowId) => { w.droppedMatches.push(rowId); },
+    dropMatch: async (_hid, rowId, _stamp, billIds) => { w.droppedMatches.push(rowId); w.droppedFor.push(billIds); },
   };
 }
 
@@ -124,6 +127,8 @@ interface Bank {
   webhook: string | null;
   key: WebhookKey | null;
   refuse: Record<string, string>;
+  /** The service ignores which accounts were asked for. */
+  unfiltered?: boolean;
 }
 const bank = (): Bank => ({ calls: [], transactions: [], webhook: null, key: null, refuse: {} });
 
@@ -133,7 +138,11 @@ function plaidOf(b: Bank): Deps['plaid'] {
     if (b.refuse[path]) throw new Refused(502, 'The bank link service said no.', b.refuse[path]);
     switch (path) {
       case '/accounts/balance/get': return { accounts: [{ account_id: 'acct-1', name: 'Checking', type: 'depository', subtype: 'checking', balances: { available: 432.1, current: 440 } }] };
-      case '/transactions/get': return { transactions: b.transactions, total_transactions: b.transactions.length };
+      case '/transactions/get': {
+        const asked = (body.options as { account_ids?: string[] } | undefined)?.account_ids;
+        const list = b.unfiltered || !asked ? b.transactions : b.transactions.filter((t) => asked.includes(t.account_id));
+        return { transactions: list, total_transactions: list.length };
+      }
       case '/transactions/refresh': return { request_id: 'r' };
       case '/item/get': return { item: { webhook: b.webhook } };
       case '/item/webhook/update': b.webhook = String(body.webhook); return { item: { webhook: b.webhook } };
@@ -450,11 +459,14 @@ describe('the phone and the server make the same entries', () => {
     const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
     const fromPhone = phone.data.transactions.map((r) => strip(r as never)).sort(byId as never);
     const fromServer = t.w.rows.map((r) => strip(r as never)).sort(byId as never);
-    expect(fromServer).toEqual(fromPhone);
+    // the server keeps the purchases a tab counts; the phone keeps those the same way, and every other charge too
+    const kept = new Set(fromServer.map((r) => r.id));
+    expect(fromPhone.filter((r) => kept.has(r.id as string))).toEqual(fromServer);
     expect(fromServer.map((r) => r.description).sort()).toEqual(['CORNER SHOP #### TOWN', 'THE SHOPPE', 'corner shop']);
+    expect(fromPhone).toHaveLength(6);
     // whoever is second finds nothing to do
     expect(takePurchases({ ...app, transactions: t.w.rows.map(({ updatedAt: _u, deleted: _d, ...r }) => r) as never }, asked.json.purchases, '2026-12-08'))
-      .toMatchObject({ added: 0, changed: 0, removed: 0 });
+      .toMatchObject({ added: 3, changed: 0, removed: 0 });
   });
 
   it('agree on where a tab begins and which week a day is in', () => {
@@ -580,5 +592,72 @@ describe('asking the bank to look now', () => {
     t.b.calls.length = 0;
     await t.call({ action: 'link-token', bankId: 'bank-1' });
     expect(t.b.calls[0].body.webhook).toBeUndefined();
+  });
+});
+
+describe('the list of charges a phone gets', () => {
+  it('holds charges and deposits of the ticked accounts only, and nothing the bank link service calls them by', async () => {
+    const t = setup();
+    t.w.accounts.push({ id: 'acct-row-2', household_id: HOME, item_id: 'bank-1', link_account: 'acct-2', label: 'Savings', kind: 'savings', counts: false, last_cents: 900, last_at: null });
+    t.b.unfiltered = true; // even if the service sends everything
+    t.b.transactions = [
+      buy('t1', '2026-12-05', 6.5, 'CORNER SHOP 123456'),
+      buy('t2', '2026-12-06', -250, 'PAY DAY CO'),
+      buy('t3', '2026-12-07', 4, 'BEAN HUT', { pending: true }),
+      { ...buy('t4', '2026-12-06', 99, 'FROM THE OTHER ACCOUNT'), account_id: 'acct-2' },
+      { ...buy('t5', '2026-12-06', 12, 'RAW FIELDS'), mask: '7777', account_owner: 'someone', payment_meta: { reference_number: 'ref' }, location: { address: 'a street' } } as never,
+    ];
+    const res = await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    expect(res.status).toBe(200);
+    const rows = res.json.purchases.rows as Record<string, unknown>[];
+    expect(rows.map((r) => [r.date, r.cents, r.description, r.pending, r.account])).toEqual([
+      ['2026-12-05', 650, 'CORNER SHOP ####', false, 'Checking'],
+      ['2026-12-06', -25000, 'PAY DAY CO', false, 'Checking'],
+      ['2026-12-06', 1200, 'RAW FIELDS', false, 'Checking'],
+      ['2026-12-07', 400, 'BEAN HUT', true, 'Checking'],
+    ].sort((a, b) => String(a[0]).localeCompare(String(b[0])) || 0));
+    for (const row of rows) expect(Object.keys(row).every((k) => ['id', 'date', 'cents', 'description', 'pending', 'account', 'at'].includes(k))).toBe(true);
+    expect(JSON.stringify(res.json)).not.toMatch(/tok-1|item-abc|acct-1|acct-2|"t[1-5]"|7777|mask|someone|reference|street|transaction_id|account_id/);
+    // the service was asked for the ticked account only
+    expect(t.b.calls.find((c) => c.path === '/transactions/get')!.body.options).toMatchObject({ account_ids: ['acct-1'] });
+  });
+
+  it('still answers, with the list, when asked again inside the gap between bank checks', async () => {
+    const t = setup();
+    t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP')];
+    const first = await t.call({ action: 'refresh', appAccountId: 'app-1', purchases: true });
+    t.clock.now = new Date(NOW.getTime() + 60 * 1000);
+    const second = await t.call({ action: 'refresh', appAccountId: 'app-1', purchases: true });
+    expect([first.status, second.status]).toEqual([200, 200]);
+    expect(second.json.purchases.rows).toEqual(first.json.purchases.rows);
+    // the bank was nudged once, and balances were fetched once
+    expect(t.paths().filter((p) => p === '/transactions/refresh')).toHaveLength(1);
+    expect(t.paths().filter((p) => p === '/accounts/balance/get')).toHaveLength(1);
+  });
+
+  it('answers without a list, and still writes the balance, when the charges cannot be read', async () => {
+    const t = setup();
+    t.b.refuse['/transactions/get'] = 'PRODUCT_NOT_READY';
+    const res = await t.call({ action: 'refresh', force: true, appAccountId: 'app-1', purchases: true });
+    expect(res.status).toBe(200);
+    expect(res.json.purchases).toBeUndefined();
+    expect(typeof res.json.purchaseError).toBe('string');
+    expect(res.json.wrote).toBe(true);
+    expect(t.w.rows).toEqual([]);
+  });
+
+  it('keeps a match to a bill when a tab purchase it never placed changes, and drops only tab matches', async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    t.b.key = key;
+    t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP', { pending: true })];
+    let raw = update();
+    await t.hook(raw, await sign(raw));
+    t.b.transactions = [buy('t9', '2026-12-05', 7.25, 'CORNER SHOP', { pending_transaction_id: 't1' })];
+    raw = update();
+    await t.hook(raw, await sign(raw));
+    expect(t.w.rows).toHaveLength(1);
+    expect(t.w.rows[0]).toMatchObject({ amountCents: -725, batch: BANK_BATCH });
+    expect(t.w.droppedFor).toEqual([['bill-snacks']]);
   });
 });

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { today as todayNow } from './lib/dates';
 import { isEmpty } from './lib/empty';
 import { heldConflicts } from './lib/remote/engine';
-import { refreshBalances } from './lib/bank';
-import { takePurchases, wantsPurchases } from './lib/bankPurchases';
+import { refreshBalances, RETRY_EVENT } from './lib/bank';
+import { takePurchases } from './lib/bankPurchases';
 import { autoLog, autoLogText } from './lib/tabCharges';
 import { isRoutineWait, QUIET_WAIT_MS, statusLine } from './lib/remote/syncer';
 import { deviceStorage } from './lib/storage';
@@ -124,17 +124,15 @@ export function App() {
   // a connected bank reports the balance: ask when the app opens or comes back to the front
   const mainAccountId = data?.accounts[0]?.id;
   const signedIn = gate.kind === 'ready';
-  const wantsPurchasesNow = useRef(false);
-  wantsPurchasesNow.current = !!data && wantsPurchases(data);
   useEffect(() => {
     if (!signedIn || !mainAccountId) return;
     const ask = () => {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
-      void refreshBalances(mainAccountId, wantsPurchasesNow.current).then(({ wrote, purchases }) => {
+      void refreshBalances(mainAccountId).then(({ wrote, purchases }) => {
         let moved = false;
         if (purchases) {
           let said = '';
-          // purchases at a spending tab's stores go on the tab as the bank reports them
+          // every charge and deposit becomes an entry, and purchases at a spending tab's stores go on the tab
           store.update((d) => {
             const took = takePurchases(d, purchases, todayNow());
             moved = took.added + took.changed + took.removed + took.logged.length > 0;
@@ -148,7 +146,11 @@ export function App() {
     };
     ask();
     document.addEventListener('visibilitychange', ask);
-    return () => document.removeEventListener('visibilitychange', ask);
+    window.addEventListener(RETRY_EVENT, ask);
+    return () => {
+      document.removeEventListener('visibilitychange', ask);
+      window.removeEventListener(RETRY_EVENT, ask);
+    };
   }, [signedIn, mainAccountId, syncNow]);
 
   // a purchase the server saved arrives by sync, not yet on a tab: put it on its week

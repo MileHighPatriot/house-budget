@@ -1,6 +1,6 @@
-// What a phone and the server must agree on about card purchases read from
-// the bank: how one is marked, what entry it becomes, and what to do with the
-// bank's list given what is already kept. The app and the bank function both
+// What a phone and the server must agree on about charges and deposits read
+// from the bank: how one is marked, what entry it becomes, and what to do with
+// the bank's list given what is already kept. The app and the bank function both
 // import this file, and it imports nothing, so neither pulls in the other's code.
 
 /** What the app gets for one purchase. No id from the bank link service, no account number. */
@@ -9,7 +9,7 @@ export interface Purchase {
   id: string;
   /** The day it was bought when the bank says, else the day it posted. */
   date: string;
-  /** Money out, as a plus. */
+  /** Money out as a plus, money in as a minus. Never zero. */
   cents: number;
   description: string;
   pending: boolean;
@@ -78,7 +78,9 @@ export interface BankPlan { add: BankRecord[]; change: BankChange[]; remove: str
 
 /**
  * What to do with the bank's list of purchases, given what is kept.
- * - A purchase comes in once, and only when a spending tab counts it.
+ * - A purchase comes in once, and only when "categoryFor" answers for it. The
+ *   server answers for purchases a spending tab counts; a phone answers for
+ *   every charge and deposit.
  * - A purchase that was deleted stays deleted.
  * - When the bank changes one (a pending purchase posts, a tip is added), the entry follows.
  * - A pending purchase the bank no longer reports is taken out.

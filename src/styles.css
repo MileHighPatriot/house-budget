@@ -139,6 +139,7 @@ a { color: var(--mh-sky); }
 .card.flush > .card-head { margin: 0; padding: var(--space-1) var(--space-4); border-bottom: 1px solid var(--mh-ridge-far); }
 .label { font-family: var(--font-display); font-size: var(--fs-body); color: var(--mh-granite-light); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .sub { font-size: var(--fs-sm); color: var(--mh-granite-light); }
+.charges-synced { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .caption { font-size: var(--fs-xs); color: var(--mh-granite-light); margin-top: var(--space-2); line-height: 1.5; }
 .big { font-family: var(--font-display); font-size: var(--fs-num-big); font-weight: 700; line-height: 1.05; }
 .mid { font-family: var(--font-display); font-size: var(--fs-num-mid); font-weight: 600; line-height: 1.15; }

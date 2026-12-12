@@ -7,8 +7,8 @@
 // only. The one exception is the webhook, which carries no sign-in: it is
 // accepted only with the bank link service's own signature.
 // What comes back: bank names, account labels with every digit masked, kinds,
-// balances and times, and (when asked) recent card purchases from the ticked
-// accounts. Never a token, never an id from the bank link service.
+// balances and times, and (when asked) recent charges and deposits from the
+// ticked accounts. Never a token, never an id from the bank link service.
 
 import {
   ASK_BANK_GAP_MS, balanceCents, denverWall, dueForRefresh, isPurchaseWebhook, maskDigits, mayAskBank, planBankRows, PURCHASE_DAYS, shouldWrite,
@@ -60,8 +60,8 @@ export interface Store {
   addRows(householdId: string, rows: BankRecord[], stamp: string): Promise<void>;
   changeRow(householdId: string, id: string, patch: { date: string; amountCents: number; description: string; batch: string; boughtAt?: string }, stamp: string): Promise<void>;
   removeRow(householdId: string, id: string, stamp: string): Promise<void>;
-  /** Takes a purchase off its week, so the app places it again. */
-  dropMatch(householdId: string, rowId: string, stamp: string): Promise<void>;
+  /** Takes a purchase off its tab week, so the app places it again. A match to anything but these bills stays. */
+  dropMatch(householdId: string, rowId: string, stamp: string, billIds: string[]): Promise<void>;
 }
 
 export interface Deps {
@@ -206,7 +206,7 @@ async function refresh(deps: Deps, householdId: string, force: boolean, ask = tr
 }
 
 /**
- * Recent money out of the ticked accounts, pending included. Throws when a
+ * Recent charges and deposits of the ticked accounts, pending included. Throws when a
  * bank cannot be read, so a short list is never taken for the whole list.
  */
 async function purchases(deps: Deps, householdId: string): Promise<{ since: string; rows: Purchase[] }> {
@@ -228,6 +228,8 @@ async function purchases(deps: Deps, householdId: string): Promise<{ since: stri
       const list = (page.transactions ?? []) as ReportedPurchase[];
       total = Number(page.total_transactions ?? 0);
       for (const tx of list) {
+        // only the ticked accounts were asked for: anything else is dropped unread
+        if (!labels.has(String(tx.account_id))) continue;
         const purchase = await toPurchase(householdId, tx, labels.get(String(tx.account_id)) ?? '');
         if (purchase) found.push(purchase);
       }
@@ -245,7 +247,9 @@ async function purchases(deps: Deps, householdId: string): Promise<{ since: stri
  */
 export async function keepPurchases(deps: Deps, householdId: string, feed: { since: string; rows: Purchase[] }): Promise<{ added: number; changed: number; removed: number }> {
   const none = { added: 0, changed: 0, removed: 0 };
-  const rules = (await deps.store.tabRules(householdId)).filter((r) => r.words.some((w) => w.trim() !== ''));
+  const tabs = await deps.store.tabRules(householdId);
+  const tabIds = tabs.map((r) => r.id);
+  const rules = tabs.filter((r) => r.words.some((w) => w.trim() !== ''));
   if (!rules.length) return none;
   const settled = new Set(await deps.store.settledWeeks(householdId, rules.map((r) => r.id)));
   const kept = await deps.store.keptRows(householdId, feed.rows.map((p) => p.id), feed.since);
@@ -258,11 +262,11 @@ export async function keepPurchases(deps: Deps, householdId: string, feed: { sin
   for (const change of plan.change) {
     const { id, moved, ...patch } = change;
     await deps.store.changeRow(householdId, id, patch, stampFor(id));
-    if (moved) await deps.store.dropMatch(householdId, id, new Date(now).toISOString());
+    if (moved) await deps.store.dropMatch(householdId, id, new Date(now).toISOString(), tabIds);
   }
   for (const id of plan.remove) {
     await deps.store.removeRow(householdId, id, stampFor(id));
-    await deps.store.dropMatch(householdId, id, new Date(now).toISOString());
+    await deps.store.dropMatch(householdId, id, new Date(now).toISOString(), tabIds);
   }
   return { added: plan.add.length, changed: plan.change.length, removed: plan.remove.length };
 }

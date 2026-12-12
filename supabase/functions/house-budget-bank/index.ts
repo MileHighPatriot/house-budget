@@ -177,9 +177,10 @@ function store(db: Db): Store {
       check((await db.from('transactions').update({ deleted_at: stamp, updated_at: stamp, updated_by: null })
         .eq('id', id).eq('household_id', householdId).is('deleted_at', null)).error);
     },
-    async dropMatch(householdId, rowId, stamp) {
+    async dropMatch(householdId, rowId, stamp, billIds) {
+      if (!billIds.length) return;
       check((await db.from('matches').update({ deleted_at: stamp, updated_at: stamp, updated_by: null })
-        .eq('row_id', rowId).eq('household_id', householdId).is('deleted_at', null)).error);
+        .eq('row_id', rowId).eq('household_id', householdId).eq('target_type', 'bill').in('target_id', billIds).is('deleted_at', null)).error);
     },
   };
 }

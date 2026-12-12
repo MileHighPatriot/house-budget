@@ -206,7 +206,7 @@ export function ImportCsv() {
   const hints = useMemo(() => {
     const out = new Map<number, string>();
     for (const r of rows) {
-      if (r.skip || r.alreadyImported || r.date === null || r.amountCents === null) continue;
+      if (r.skip || r.alreadyImported || r.fromBank || r.date === null || r.amountCents === null) continue;
       const [top, ...more] = suggest(data, {
         id: `preview${r.line}`, date: r.date, amountCents: r.amountCents, note: '', description: r.description,
         source: 'import', categoryId: r.categoryId,
@@ -304,9 +304,9 @@ export function ImportCsv() {
           </p>
           <ul className="list" data-testid="preview-rows">
             {rows.map((r) => {
-              const blocked = !!r.skip || r.alreadyImported;
+              const blocked = !!r.skip || r.alreadyImported || r.fromBank;
               return (
-                <li key={r.line} data-line={r.line} data-checked={r.checked} data-flag={r.skip ?? (r.alreadyImported ? 'already imported' : r.possibleDuplicate ? 'possible duplicate' : '')}>
+                <li key={r.line} data-line={r.line} data-checked={r.checked} data-flag={r.skip ?? (r.alreadyImported ? 'already imported' : r.fromBank ? 'from the bank' : r.possibleDuplicate ? 'possible duplicate' : '')}>
                   <div className="row">
                     <button
                       type="button" className="check" aria-pressed={r.checked} disabled={blocked}
@@ -320,6 +320,7 @@ export function ImportCsv() {
                       <div className="badges">
                         {r.skip && <span className="badge badge-estimate">skipped: {r.skip}</span>}
                         {r.alreadyImported && <span className="badge badge-estimate">already imported</span>}
+                        {r.fromBank && <span className="badge badge-estimate">already in from the bank</span>}
                         {r.possibleDuplicate && <span className="badge badge-late">possible duplicate</span>}
                       </div>
                       {hints.has(r.line) && (
@@ -360,7 +361,7 @@ export function ImportCsv() {
         <section className="card ok" data-testid="import-result" data-added={result.added}>
           <h2>Saved</h2>
           <p className="mid">{result.added} {result.added === 1 ? 'row' : 'rows'} added</p>
-          <p className="sub">{result.skipped} left out (skipped, already imported or unticked). The column layout is remembered for “{bank}”.</p>
+          <p className="sub">{result.skipped} left out (skipped, already in or unticked). The column layout is remembered for “{bank}”.</p>
           <div className="btns" style={{ marginTop: 10, marginBottom: 12 }}>
             <button type="button" className="btn primary" onClick={() => ctx.go('out')}>See Going out</button>
             <button type="button" className="btn" onClick={() => { setStep('pick'); setTable(null); setRows([]); setResult(null); }}>Import another file</button>
