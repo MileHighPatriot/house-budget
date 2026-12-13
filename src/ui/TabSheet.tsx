@@ -10,6 +10,7 @@ import type { ISODate, Obligation } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
 import { money, str, type FormSpec } from './Form';
 import { billSpec, occurrenceSpec } from './forms';
+import { PendingTag } from './PendingTag';
 
 export const CASH_NOTE = 'Cash purchases are not logged for you. Add those here.';
 
@@ -133,9 +134,9 @@ function TabSheet({ obligationId, weekStart }: { obligationId: string; weekStart
             <div className="grow">
               <div className="item-name">{fmtWeekday(c.date)}</div>
               <div className="sub">{c.note && c.note !== ob.name ? c.note : c.fromBank ? 'Card purchase' : 'Typed in'}</div>
-              {c.fromBank && <div className="badges"><span className="badge badge-paid">from bank</span>{c.pending && <span className="badge">pending</span>}</div>}
+              {c.fromBank && <div className="badges"><span className="badge badge-paid">from bank</span></div>}
             </div>
-            <span className="amount">{fmt(c.cents)}</span>
+            <span className="amount">{fmt(c.cents)}<PendingTag pending={c.pending} /></span>
             {c.fromBank ? (
               <button
                 type="button" className="btn ghost" aria-label={`Undo ${fmt(c.cents)} on ${fmtDay(c.date)}`}

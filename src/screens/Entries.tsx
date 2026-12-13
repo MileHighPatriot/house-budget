@@ -7,6 +7,7 @@ import { CategorizeButton, NeedsCategoryChip, NeedsCategoryLink } from '../ui/Ne
 import { transferIds } from '../lib/categories';
 import { addRule } from '../lib/csv';
 import { fmtDay } from '../lib/dates';
+import { isPending, PendingTag } from '../ui/PendingTag';
 import { fmt } from '../lib/money';
 import type { Transaction } from '../lib/types';
 import { useApp } from '../ui/ctx';
@@ -114,7 +115,7 @@ export function Entries() {
         <div className="sub">{fmtDay(t.date)} · {data.categories.find((c) => c.id === t.categoryId)?.name ?? 'Uncategorized'}{data.matches.some((m) => m.rowId === t.id) ? ' · matched' : ''}</div>
         <div className="badges"><NeedsCategoryChip tx={t} /></div>
       </div>
-      <span className={`amount${t.amountCents > 0 ? ' pos' : ''}`}>{t.amountCents > 0 ? `+${fmt(t.amountCents)}` : fmt(-t.amountCents)}</span>
+      <span className={`amount${t.amountCents > 0 ? ' pos' : ''}`}>{t.amountCents > 0 ? `+${fmt(t.amountCents)}` : fmt(-t.amountCents)}<PendingTag pending={isPending(t)} /></span>
     </li>
   );
 

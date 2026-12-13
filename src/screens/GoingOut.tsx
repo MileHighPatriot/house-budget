@@ -17,6 +17,7 @@ import { categoryOptions, expenseSpec, importedSpec, incomeSpec } from '../ui/fo
 import { matchOf, suggest } from '../lib/match';
 import { openRowMatch, targetLabel } from '../ui/MatchSheets';
 import { NeedsCategoryChip } from '../ui/NeedsCategory';
+import { isPending, PendingTag } from '../ui/PendingTag';
 import { isUncategorized } from '../lib/categorize';
 
 const family = (data: AppData, cat: Category) => familyIds(data, cat.id);
@@ -51,7 +52,7 @@ export function TxRow({ tx }: { tx: Transaction }) {
           </div>
         )}
       </div>
-      <span className={`amount${income ? ' pos' : ''}`}>{income ? `+${fmt(tx.amountCents)}` : fmt(-tx.amountCents)}</span>
+      <span className={`amount${income ? ' pos' : ''}`}>{income ? `+${fmt(tx.amountCents)}` : fmt(-tx.amountCents)}<PendingTag pending={isPending(tx)} /></span>
       {tx.source === 'import' && (
         <button type="button" className="btn ghost" aria-label={`Match ${tx.description ?? 'row'}`} onClick={() => openRowMatch(ctx, tx.id)}>
           {match ? 'Matched' : 'Match'}

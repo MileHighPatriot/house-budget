@@ -9,6 +9,7 @@ import { occurrences, payFor } from '../lib/schedule';
 import type { AppData, MatchTarget, Transaction } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
 import { confirmSpec } from './forms';
+import { isPending, PendingTag } from './PendingTag';
 
 const rowAmount = (t: Transaction): string => (t.amountCents > 0 ? `+${fmt(t.amountCents)}` : fmt(-t.amountCents));
 const rowName = (t: Transaction): string => t.description ?? t.note ?? 'Imported row';
@@ -132,7 +133,7 @@ export function TargetMatch({ target }: { target: MatchTarget }) {
             {matched.map((t) => (
               <li key={t.id} className="row between" data-matched-row={t.id}>
                 <div className="grow"><div className="item-name">{rowName(t)}</div><div className="sub">{fmtDay(t.date)}</div></div>
-                <span className="amount">{rowAmount(t)}</span>
+                <span className="amount">{rowAmount(t)}<PendingTag pending={isPending(t)} /></span>
                 <button type="button" className="btn" onClick={() => { ctx.update((d) => unmatch(d, t.id)); ctx.toast('Unmatched'); }}>Unmatch</button>
               </li>
             ))}
@@ -147,7 +148,7 @@ export function TargetMatch({ target }: { target: MatchTarget }) {
               <div className="item-name">{rowName(row)}</div>
               <div className="sub">{fmtDay(row.date)}{suggestion.wordHit ? ' · name matches' : ''}{suggestion.kind === 'late-fee' ? ' · may include the late fee' : suggestion.kind === 'partial' ? ' · part payment' : ''}</div>
             </div>
-            <span className="amount">{rowAmount(row)}</span>
+            <span className="amount">{rowAmount(row)}<PendingTag pending={isPending(row)} /></span>
             <button
               type="button" className="btn primary"
               onClick={() => { ctx.update((d) => confirmMatch(d, row.id, target, false)); ctx.toast('Matched'); }}
@@ -205,7 +206,7 @@ export function NeedsMatching({ limit = 4 }: { limit?: number }) {
                 <span className="badge badge-late">may double count</span>
               </div>
             </div>
-            <span className="amount">{rowAmount(row)}</span>
+            <span className="amount">{rowAmount(row)}<PendingTag pending={isPending(row)} /></span>
             <button type="button" className="btn" aria-label={`Match ${rowName(row)}`} onClick={() => openRowMatch(ctx, row.id)}>Match</button>
             {strong.has(row.id) && (
               <button
