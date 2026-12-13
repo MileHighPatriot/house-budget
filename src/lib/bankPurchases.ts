@@ -86,7 +86,7 @@ export function takePurchases(data: AppData, feed: PurchaseFeed, today: ISODate)
       const id = purchaseIdOf(t);
       return {
         id, ...(id !== t.id ? { rowId: t.id } : {}), date: t.date, amountCents: t.amountCents, batch: t.batch, boughtAt: t.boughtAt,
-        matched: matchedRows.has(t.id),
+        matched: matchedRows.has(t.id), account: t.accountNickname, text: t.description,
       };
     }),
     ...data.tombstones.filter((t) => t.collection === 'transactions').map((t) => ({ id: t.id, date: '', amountCents: 0, deleted: true })),

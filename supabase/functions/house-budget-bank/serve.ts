@@ -72,7 +72,7 @@ export interface Store {
   /** Gives a hand-entered entry the bank's day, text and marks. Its id, amount, category and match stay. */
   adoptRow(householdId: string, row: BankAdopt, stamp: string): Promise<void>;
   addRows(householdId: string, rows: BankRecord[], stamp: string): Promise<void>;
-  changeRow(householdId: string, id: string, patch: { date: string; amountCents: number; description: string; batch: string; boughtAt?: string }, stamp: string): Promise<void>;
+  changeRow(householdId: string, id: string, patch: { date: string; amountCents: number; description: string; batch: string; boughtAt?: string; dedupeKey?: string }, stamp: string): Promise<void>;
   removeRow(householdId: string, id: string, stamp: string): Promise<void>;
   /** Takes a purchase off its tab week, so the app places it again. A match to anything but these bills stays. */
   dropMatch(householdId: string, rowId: string, stamp: string, billIds: string[]): Promise<void>;

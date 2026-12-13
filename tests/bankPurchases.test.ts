@@ -145,7 +145,9 @@ describe('purchases from the bank', () => {
     const hold = bought('2026-12-05', 1, 'CORNER SHOP', { pending: true });
     const real = bought('2026-12-06', 6.5, 'CORNER SHOP');
     const first = takePurchases(start, feed(hold, real), today);
-    const next = takePurchases(first.data, feed(), today);
+    // an empty answer from the bank takes nothing out
+    expect(takePurchases(first.data, feed(), today)).toMatchObject({ removed: 0 });
+    const next = takePurchases(first.data, feed(real), today);
     expect(next.removed).toBe(1);
     expect(next.data.transactions.map((t) => t.id)).toEqual([real.id]);
     expect(next.data.matches.map((m) => m.rowId)).toEqual([real.id]);

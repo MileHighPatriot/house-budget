@@ -118,7 +118,7 @@ function storeOf(w: World): Store {
       w.rows.filter((r) => ids.includes(r.id) || ids.includes(purchaseIdOf(r)) || (!r.deleted && r.batch === PENDING_BATCH && r.date >= since))
         .map((r) => ({
           id: purchaseIdOf(r), ...(purchaseIdOf(r) !== r.id ? { rowId: r.id } : {}), date: r.date, amountCents: r.amountCents, batch: r.batch,
-          boughtAt: r.boughtAt, deleted: r.deleted, updatedAt: r.updatedAt, matched: w.matchedRows.includes(r.id),
+          boughtAt: r.boughtAt, deleted: r.deleted, updatedAt: r.updatedAt, matched: w.matchedRows.includes(r.id), account: r.accountNickname, text: r.description,
         })),
     manualRows: async () => w.rows.filter((r) => !r.deleted && isManualKey(r.dedupeKey))
       .map((r) => ({ id: r.id, date: r.date, amountCents: r.amountCents, text: r.description || r.note })),
@@ -845,5 +845,75 @@ describe('an account whose charges are switched off', () => {
     await t.hook(raw, await sign(raw));
     expect(t.w.rows).toHaveLength(1);
     expect(t.w.rows[0].deleted).toBe(true);
+  });
+});
+
+describe('a pending purchase on the server', () => {
+  const ready = async () => {
+    const { key, sign } = await signer();
+    const t = setup();
+    t.b.key = key;
+    t.w.rules = [{ id: 'bill-snacks', categoryId: 'cat-snacks', words: ['CORNER SHOP'], anchor: FRI, startDate: FRI, tabFrom: FRI }];
+    const news = async (list: Reported[]) => {
+      t.b.transactions = list;
+      const raw = update();
+      await t.hook(raw, await sign(raw));
+    };
+    return { t, news };
+  };
+  const live = (t: { w: World }) => t.w.rows.filter((r) => !r.deleted);
+
+  it('is kept once, and posts in place when the posted one comes with a new id and no link', async () => {
+    const { t, news } = await ready();
+    await news([buy('p1', '2026-12-05', 6.5, 'CORNER SHOP', { pending: true })]);
+    await news([buy('p1', '2026-12-05', 6.5, 'CORNER SHOP', { pending: true })]);
+    expect(live(t)).toHaveLength(1);
+    const { id } = live(t)[0];
+    expect(live(t)[0]).toMatchObject({ batch: PENDING_BATCH, dedupeKey: `bank:${id}`, categoryId: 'cat-snacks' });
+    t.w.rows[0].categoryId = 'cat-hand';
+    await news([buy('t9', '2026-12-06', 7, 'CORNER SHOP')]);
+    expect(t.w.rows).toHaveLength(1);
+    expect(t.w.rows[0]).toMatchObject({ id, date: '2026-12-06', amountCents: -700, batch: BANK_BATCH, categoryId: 'cat-hand' });
+    expect(t.w.rows[0].dedupeKey).not.toBe(`bank:${id}`);
+    expect(t.w.rows[0].dedupeKey.startsWith('bank:')).toBe(true);
+    // its day and amount changed: it is placed on its week again
+    expect(t.w.droppedMatches).toEqual([id]);
+    // the next news finds it by its key
+    const before = JSON.stringify(t.w.rows);
+    await news([buy('t9', '2026-12-06', 7, 'CORNER SHOP')]);
+    expect(JSON.stringify(t.w.rows)).toBe(before);
+  });
+
+  it('a dropped hold is taken out on a good pull, and left alone on an empty or failed one', async () => {
+    const { t, news } = await ready();
+    await news([buy('p1', '2026-12-05', 1, 'CORNER SHOP', { pending: true })]);
+    expect(live(t)).toHaveLength(1);
+    // the bank answers with nothing at all
+    await news([]);
+    expect(live(t)).toHaveLength(1);
+    // the bank cannot be read
+    t.b.refuse['/transactions/get'] = 'ITEM_LOGIN_REQUIRED';
+    await news([buy('t2', '2026-12-06', 30, 'HARDWARE BARN')]);
+    expect(live(t)).toHaveLength(1);
+    delete t.b.refuse['/transactions/get'];
+    // a good pull with the account's other purchases, and the hold not among them
+    await news([buy('t2', '2026-12-06', 30, 'HARDWARE BARN')]);
+    expect(live(t)).toHaveLength(0);
+    expect(t.w.rows).toHaveLength(1);
+    // reported again later: it stays deleted
+    await news([buy('p1', '2026-12-05', 1, 'CORNER SHOP', { pending: true }), buy('t2', '2026-12-06', 30, 'HARDWARE BARN')]);
+    expect(live(t)).toHaveLength(0);
+    expect(t.w.rows).toHaveLength(1);
+  });
+
+  it('logs nicknames and counts only: no ids, no amounts, no descriptions', async () => {
+    const { t, news } = await ready();
+    await news([buy('tx-secret-1', '2026-12-05', 47.89, 'CORNER SHOP', { pending: true })]);
+    await news([buy('tx-secret-2', '2026-12-06', 51.23, 'CORNER SHOP')]);
+    expect(t.logs.length).toBeGreaterThan(3);
+    for (const line of t.logs) {
+      expect(line).not.toMatch(/secret|CORNER|47|51|89|23|acct-|item-|tok/);
+      expect(line).toMatch(/^(charges: Checking: \d+ returned, \d+ pending, \d+ kept, \d+ dropped|webhook: \d+ added, \d+ changed, \d+ removed, \d+ typed in before, balance (written|as it was))$/);
+    }
   });
 });

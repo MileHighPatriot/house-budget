@@ -146,7 +146,7 @@ function store(db: Db): Store {
       return (got.data ?? []).map((o: Db) => weekKey(o.obligation_id, o.due_date));
     },
     async keptRows(householdId, ids, since) {
-      const columns = 'id, entry_date, amount_cents, batch, bought_at, dedupe_key, deleted_at, updated_at';
+      const columns = 'id, entry_date, amount_cents, batch, bought_at, dedupe_key, deleted_at, updated_at, description, account_nickname';
       const none = Promise.resolve({ data: [], error: null });
       const [byId, byKey, pending] = await Promise.all([
         ids.length ? db.from('transactions').select(columns).eq('household_id', householdId).in('id', ids) : none,
@@ -169,7 +169,7 @@ function store(db: Db): Store {
         if (had && !had.deleted) continue;
         rows.set(id, {
           id, ...(id !== r.id ? { rowId: r.id } : {}), date: r.entry_date, amountCents: Number(r.amount_cents), batch: r.batch, boughtAt: r.bought_at,
-          deleted: !!r.deleted_at, updatedAt: r.updated_at, matched: matched.has(r.id),
+          deleted: !!r.deleted_at, updatedAt: r.updated_at, matched: matched.has(r.id), account: r.account_nickname, text: r.description,
         });
       }
       return [...rows.values()];
@@ -200,7 +200,8 @@ function store(db: Db): Store {
     async changeRow(householdId, id, patch, stamp) {
       check((await db.from('transactions').update({
         entry_date: patch.date, amount_cents: patch.amountCents, description: patch.description, batch: patch.batch,
-        ...(patch.boughtAt ? { bought_at: patch.boughtAt } : {}), updated_at: stamp, updated_by: null,
+        ...(patch.boughtAt ? { bought_at: patch.boughtAt } : {}), ...(patch.dedupeKey ? { dedupe_key: patch.dedupeKey } : {}),
+        updated_at: stamp, updated_by: null,
       }).eq('id', id).eq('household_id', householdId).is('deleted_at', null)).error);
     },
     async removeRow(householdId, id, stamp) {

@@ -112,6 +112,10 @@ export interface StoredBankRow {
   deleted?: boolean;
   /** It is matched to a bill, a tab week or a paycheck. */
   matched?: boolean;
+  /** The account's label on the entry. A pending entry is only taken out when its account was in the pull. */
+  account?: string | null;
+  /** The entry's description: how a pending entry is told to be the one a posted purchase came from. */
+  text?: string | null;
 }
 
 export interface BankChange {
@@ -124,6 +128,8 @@ export interface BankChange {
   boughtAt?: string;
   /** Its day or amount changed: it has to be placed on its week again. */
   moved: boolean;
+  /** Set when the bank gave the posted purchase a new id: the entry takes that purchase's key. */
+  dedupeKey?: string;
 }
 
 /**
@@ -143,7 +149,15 @@ export const purchaseIdOf = (row: { id: string; dedupeKey?: string | null }): st
  *   every charge and deposit.
  * - A purchase that was deleted stays deleted.
  * - When the bank changes one (a pending purchase posts, a tip is added), the entry follows.
- * - A pending purchase the bank no longer reports is taken out.
+ * - A pending purchase that posts under a new id (some banks do not say which
+ *   pending purchase it was) is still that entry: same account, same place, at
+ *   most three days apart, and the same amount or one within a tenth of it (a
+ *   tip added). The entry keeps its id, category, note and matches, and takes
+ *   the posted day, amount, text and key.
+ * - A pending purchase the bank no longer reports, with no posted one in its
+ *   place, is taken out: a hold that was dropped. Only when the pull brought
+ *   something for that entry's account, so an empty or partial answer from the
+ *   bank never takes anything out.
  * - A purchase that was typed in by hand first (same amount, same place, at
  *   most three days apart) is that entry: the entry is kept and takes the
  *   bank's day, text and marks. Hand-entered entries pair with purchases one
@@ -173,9 +187,17 @@ export function planBankRows(
       ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}),
     });
   };
-  for (const row of stored) {
-    if (!row.deleted && row.batch === PENDING_BATCH && row.date >= feed.since && !reported.has(row.id)) plan.remove.push(row.rowId ?? row.id);
-  }
+  // pending entries inside the pulled days that the bank no longer reports
+  const gone = stored.filter((row) => !row.deleted && row.batch === PENDING_BATCH && row.date >= feed.since && !reported.has(row.id));
+  const settled = new Set<StoredBankRow>();
+  const off = (row: StoredBankRow, rec: BankRecord): number => Math.abs(row.amountCents - rec.amountCents);
+  /** The pending entry a posted purchase with a new id came from, if one is waiting. An exact amount wins, then the closest day. */
+  const cameFrom = (rec: BankRecord): StoredBankRow | undefined => gone
+    .filter((row) => !settled.has(row) && !!row.account && row.account === rec.accountNickname
+      && Math.sign(row.amountCents) === Math.sign(rec.amountCents) && off(row, rec) * 10 <= Math.abs(row.amountCents)
+      && daysApart(row.date, rec.date) <= SAME_CHARGE_GAP_DAYS && similarText(row.text ?? '', rec.description))
+    .sort((a, b) => Math.min(off(a, rec), 1) - Math.min(off(b, rec), 1) || daysApart(a.date, rec.date) - daysApart(b.date, rec.date)
+      || off(a, rec) - off(b, rec) || a.id.localeCompare(b.id))[0];
   const seen = new Set<string>();
   for (const p of [...feed.rows].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))) {
     if (seen.has(p.id)) continue;
@@ -201,6 +223,15 @@ export function planBankRows(
       continue;
     }
     const rec = purchaseRecord(p);
+    const was = p.pending ? undefined : cameFrom(rec);
+    if (was) {
+      settled.add(was);
+      plan.change.push({
+        id: was.rowId ?? was.id, date: rec.date, amountCents: rec.amountCents, description: rec.description, batch: rec.batch,
+        ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}), moved: was.date !== rec.date || was.amountCents !== rec.amountCents, dedupeKey: rec.dedupeKey,
+      });
+      continue;
+    }
     const typed = twinOf(rec);
     if (typed) {
       adopt(typed, rec);
@@ -208,6 +239,11 @@ export function planBankRows(
     }
     const tab = categoryFor(p);
     if (tab) plan.add.push(purchaseRecord(p, tab.categoryId));
+  }
+  // a dropped hold: taken out only when this pull brought something for its account
+  const pulled = new Set(feed.rows.map((p) => p.account));
+  for (const row of gone) {
+    if (!settled.has(row) && (row.account ? pulled.has(row.account) : feed.rows.length > 0)) plan.remove.push(row.rowId ?? row.id);
   }
   return plan;
 }
