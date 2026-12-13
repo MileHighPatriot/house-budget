@@ -5,6 +5,7 @@
 import { maskDigits, normalizeDescription, parseAmount, type ParsedRow, type SkipReason } from './csv';
 import { isDate, makeDate } from './dates';
 import type { ISODate } from './types';
+import { MANUAL_KEY } from '../../supabase/functions/_shared/purchases';
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
@@ -116,3 +117,10 @@ export function parsePasted(text: string, accountNickname: string, today: ISODat
   });
   return rows;
 }
+
+/**
+ * Pasted rows are kept as entries typed in by hand: their key says so. When the
+ * connected bank later reports the same charge, it takes that entry over in
+ * place (on a phone or on the server), so the charge is never counted twice.
+ */
+export const asTypedIn = (rows: ParsedRow[]): ParsedRow[] => rows.map((r) => (r.key ? { ...r, key: `${MANUAL_KEY}${r.key}` } : r));

@@ -7,7 +7,7 @@ import {
 import { accountNames } from '../lib/bulk';
 import { categorizer } from '../lib/categorize';
 import { fmtDay, nowLocal } from '../lib/dates';
-import { parsePasted } from '../lib/paste';
+import { asTypedIn, parsePasted } from '../lib/paste';
 import { suggest } from '../lib/match';
 import { NeedsMatching } from '../ui/MatchSheets';
 import { fmt } from '../lib/money';
@@ -160,7 +160,7 @@ export function ImportCsv() {
       : { date: map.date, description: map.description, debit: map.debit, credit: map.credit, status: map.status };
 
   const toPastePreview = () => {
-    const lines = parsePasted(pasted, account, ctx.today);
+    const lines = asTypedIn(parsePasted(pasted, account, ctx.today));
     if (lines.length === 0) return setError('Paste at least one line first.');
     setRows(previewRows(data, lines));
     setTouched(new Set());

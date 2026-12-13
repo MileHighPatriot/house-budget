@@ -7,11 +7,13 @@ import type { BankPurchase, PurchaseFeed } from '../src/lib/bank';
 import { isBankRow, isHandEntered, removeSynced, syncedRowsOf, takePurchases, waitingManual } from '../src/lib/bankPurchases';
 import { syncsCharges } from '../src/lib/bank';
 import { chargeSync, chargeSyncLine, forgetChargeSync, noteCharges, readChargeSync } from '../src/lib/chargeSync';
-import { addRule, buildRows, previewRows, readTable } from '../src/lib/csv';
+import { addRule, buildRows, importRows, previewRows, readTable } from '../src/lib/csv';
 import { forecast } from '../src/lib/forecast';
 import { confirmMatch, needsMatching } from '../src/lib/match';
 import { findOverlap, nameWords, similarText } from '../src/lib/overlap';
 import { safeToSpend } from '../src/lib/safeToSpend';
+import { asTypedIn, parsePasted } from '../src/lib/paste';
+import { isPending } from '../src/ui/PendingTag';
 import { monthSpending, spendTotal } from '../src/lib/spending';
 import { BANK_BATCH, PENDING_BATCH, tabPeriod } from '../src/lib/tabs';
 import type { AppData, Obligation, Transaction } from '../src/lib/types';
@@ -80,10 +82,11 @@ describe('charges and deposits come in from the bank', () => {
 
   it('takes out a pending charge that drops off', () => {
     const hold = bought('2026-12-05', 1, 'FUEL STOP', { pending: true });
-    const first = takePurchases(start, feed(hold), today);
-    const next = takePurchases(first.data, feed(), today);
+    const other = bought('2026-12-06', 4, 'BOOK NOOK');
+    const first = takePurchases(start, feed(hold, other), today);
+    const next = takePurchases(first.data, feed(other), today);
     expect(next.removed).toBe(1);
-    expect(next.data.transactions).toEqual([]);
+    expect(next.data.transactions.map((t) => t.id)).toEqual([other.id]);
     // a posted charge is never taken out for being missing from the list
     const real = takePurchases(start, feed(bought('2026-12-05', 9, 'FUEL STOP')), today);
     expect(takePurchases(real.data, feed(), today)).toMatchObject({ removed: 0 });
@@ -195,7 +198,7 @@ describe('a charge typed in by hand before the bank reported it', () => {
     expect(posted.data.transactions).toHaveLength(1);
     expect(posted.data.transactions[0]).toMatchObject({ id: row.id, amountCents: -950, batch: BANK_BATCH, categoryId: groceries.id, dedupeKey: `bank:${p.id}` });
     // and if the bank drops it while pending, that one row goes
-    expect(takePurchases(took.data, feed(), today)).toMatchObject({ removed: 1 });
+    expect(takePurchases(took.data, feed(bought('2026-12-07', 2, 'OTHER PLACE')), today)).toMatchObject({ removed: 1 });
   });
 
   it('pairs three identical rows on one day with three bank charges: still three rows', () => {
@@ -381,5 +384,169 @@ describe('Remove synced charges from an account', () => {
     expect(syncsCharges({})).toBe(true);
     expect(syncsCharges({ syncCharges: true })).toBe(true);
     expect(syncsCharges({ syncCharges: false })).toBe(false);
+  });
+});
+
+describe('a pending charge counts right away', () => {
+  const lawn = weekly('Lawn', 9);
+  const other = () => bought('2026-12-07', 2, 'OTHER PLACE');
+  /** A pending charge that is kept, with a category, a note and a match set on it by hand. */
+  const held = (dollars = 20, description = 'NOODLE HOUSE DENVER') => {
+    const p = bought('2026-12-05', dollars, description, { pending: true });
+    let data = takePurchases(upsert(start, 'obligations', lawn), feed(p), today).data;
+    const groceries = data.categories.find((c) => !c.kind)!;
+    data = upsert(data, 'transactions', { ...data.transactions[0], categoryId: groceries.id, note: 'with the neighbours' });
+    data = confirmMatch(data, p.id, { type: 'bill', obligationId: lawn.id, dueDate: FRI });
+    return { p, data, groceries };
+  };
+
+  it('comes in once, marked pending, and a second pull adds nothing', () => {
+    const p = bought('2026-12-06', 12.5, 'BOOK NOOK', { pending: true });
+    const once = takePurchases(start, feed(p), today);
+    expect(once).toMatchObject({ added: 1 });
+    expect(once.data.transactions).toHaveLength(1);
+    expect(once.data.transactions[0]).toMatchObject({ id: p.id, dedupeKey: `bank:${p.id}`, batch: PENDING_BATCH, categoryId: UNCATEGORIZED_ID });
+    expect(isPending(once.data.transactions[0])).toBe(true);
+    expect(takePurchases(once.data, feed(p), today).data).toBe(once.data);
+    // a posted one carries no mark
+    expect(isPending(takePurchases(start, feed({ ...p, pending: false }), today).data.transactions[0])).toBe(false);
+  });
+
+  it('posts in place when the bank says which pending charge it was: one row, the same id, category, note and match', () => {
+    const { p, data, groceries } = held();
+    const posted = takePurchases(data, feed({ ...p, pending: false, cents: cents(23) }), today);
+    expect(posted).toMatchObject({ added: 0, changed: 1, removed: 0 });
+    expect(posted.data.transactions).toHaveLength(1);
+    expect(posted.data.transactions[0]).toMatchObject({
+      id: p.id, amountCents: -cents(23), batch: BANK_BATCH, categoryId: groceries.id, note: 'with the neighbours', dedupeKey: `bank:${p.id}`,
+    });
+    expect(isPending(posted.data.transactions[0])).toBe(false);
+    expect(posted.data.matches.map((x) => x.rowId)).toEqual([p.id]);
+  });
+
+  it('posts in place when the bank gives the posted charge a new id: still one row, and it takes the new key', () => {
+    const { p, data, groceries } = held();
+    const settled = bought('2026-12-07', 20, 'NOODLE HOUSE DENVER CO');
+    const posted = takePurchases(data, feed(settled, other()), today);
+    expect(posted).toMatchObject({ added: 1, changed: 1, removed: 0 });
+    const row = posted.data.transactions.find((t) => t.id === p.id)!;
+    expect(posted.data.transactions.filter((t) => /NOODLE/.test(t.description ?? ''))).toEqual([row]);
+    expect(row).toMatchObject({
+      date: '2026-12-07', amountCents: -cents(20), batch: BANK_BATCH, description: 'NOODLE HOUSE DENVER CO', dedupeKey: `bank:${settled.id}`,
+      categoryId: groceries.id, note: 'with the neighbours',
+    });
+    expect(posted.data.matches.map((x) => x.rowId)).toEqual([p.id]);
+    // the next pull finds the row by its key: nothing is added and nothing changes
+    expect(takePurchases(posted.data, feed(settled), today).data).toBe(posted.data);
+  });
+
+  it('takes a tip of up to a tenth as the same charge, and nothing bigger, another place or another account', () => {
+    const { p, data } = held();
+    const tipped = takePurchases(data, feed(bought('2026-12-06', 22, 'NOODLE HOUSE DENVER')), today);
+    expect(tipped.data.transactions.map((t) => [t.id, t.amountCents, t.batch])).toEqual([[p.id, -cents(22), BANK_BATCH]]);
+    for (const not of [
+      bought('2026-12-06', 22.01, 'NOODLE HOUSE DENVER'), bought('2026-12-06', 20, 'TACO WAGON'),
+      bought('2026-12-06', 20, 'NOODLE HOUSE DENVER', { account: 'Spare' }), bought('2026-12-09', 20, 'NOODLE HOUSE DENVER'),
+      bought('2026-12-06', -20, 'NOODLE HOUSE DENVER'),
+    ]) {
+      const took = takePurchases(data, feed(not, other()), '2026-12-09');
+      expect(took.data.transactions.find((t) => t.id === not.id)).toMatchObject({ batch: BANK_BATCH });
+      // the hold itself was dropped: the pull brought its account something, and it was not in it
+      expect(took.data.transactions.some((t) => t.id === p.id)).toBe(false);
+    }
+    // two pending charges for the same amount at one place pair with two posted ones, one each
+    const a = bought('2026-12-05', 5, 'BEAN HUT', { pending: true });
+    const b = bought('2026-12-05', 5, 'BEAN HUT', { pending: true });
+    const both = takePurchases(start, feed(a, b), today).data;
+    const after = takePurchases(both, feed(bought('2026-12-06', 5, 'BEAN HUT'), bought('2026-12-06', 5, 'BEAN HUT')), today);
+    expect(after).toMatchObject({ added: 0, changed: 2, removed: 0 });
+    expect(after.data.transactions.map((t) => t.id).sort()).toEqual([a.id, b.id].sort());
+    // a posted charge never pairs with a pending one the bank still reports
+    const still = takePurchases(both, feed(a, b, bought('2026-12-06', 5, 'BEAN HUT')), today);
+    expect(still).toMatchObject({ added: 1, changed: 0 });
+  });
+
+  it('moves a weekly tab by the difference only when the posted amount differs', () => {
+    const p = bought('2026-12-05', 6.5, 'CORNER SHOP ####', { pending: true });
+    const first = takePurchases(start, feed(p), today).data;
+    expect(tabPeriod(first, snacks.id, today)).toMatchObject({ spentCents: 650 });
+    expect(tabPeriod(first, snacks.id, today)!.charges).toMatchObject([{ id: p.id, pending: true }]);
+    // with the bank's link to the pending charge
+    const linked = takePurchases(first, feed({ ...p, pending: false, cents: 700 }), today).data;
+    expect(tabPeriod(linked, snacks.id, today)).toMatchObject({ spentCents: 700 });
+    expect(tabPeriod(linked, snacks.id, today)!.charges.map((c) => [c.id, c.pending])).toEqual([[p.id, undefined]]);
+    // and without it
+    const loose = takePurchases(first, feed(bought('2026-12-06', 7, 'CORNER SHOP ####')), today).data;
+    expect(tabPeriod(loose, snacks.id, today)).toMatchObject({ spentCents: 700 });
+    expect(tabPeriod(loose, snacks.id, today)!.charges.map((c) => c.id)).toEqual([p.id]);
+    expect(loose.transactions).toHaveLength(1);
+    // the same amount: counted once before and once after
+    const same = takePurchases(first, feed({ ...p, pending: false }), today).data;
+    expect(tabPeriod(same, snacks.id, today)).toMatchObject({ spentCents: 650 });
+    expect(same.matches).toHaveLength(1);
+  });
+
+  it('takes out a dropped hold only on a pull that brought that account something', () => {
+    const hold = bought('2026-12-05', 1, 'FUEL STOP', { pending: true });
+    const more = other();
+    const first = takePurchases(start, feed(hold), today).data;
+    // an empty answer, or one with only another account in it: untouched
+    expect(takePurchases(first, feed(), today).data).toBe(first);
+    expect(takePurchases(first, feed(bought('2026-12-06', 3, 'BEAN HUT', { account: 'Spare' })), today).data.transactions.some((t) => t.id === hold.id)).toBe(true);
+    // a hold from before the days that were asked for: untouched
+    expect(takePurchases(first, { since: '2026-12-06', rows: [more] }, today).data.transactions.some((t) => t.id === hold.id)).toBe(true);
+    const gone = takePurchases(first, feed(more), today);
+    expect(gone).toMatchObject({ removed: 1 });
+    expect(gone.data.transactions.some((t) => t.id === hold.id)).toBe(false);
+    // it is remembered as deleted, so a later pull that reports it again does not bring it back
+    const kept: AppData = { ...gone.data, tombstones: [...gone.data.tombstones, { collection: 'transactions', id: hold.id, deletedAt: '2026-12-08T10:00:00.000Z', deletedBy: 'me' }] };
+    expect(takePurchases(kept, feed(hold, more), today).data).toBe(kept);
+    expect(takePurchases(kept, feed({ ...hold, pending: false }, more), today).data).toBe(kept);
+  });
+
+  it('never takes out a row from a file, a paste or one typed in by hand as a dropped hold', () => {
+    const filed: Transaction = { ...fromFile('2026-12-05', 20, 'OLD FILE ROW'), accountNickname: 'Checking' };
+    const pasted = importRows(start, previewRows(start, asTypedIn(parsePasted('12/05 FUEL STOP 8.00 pending', 'Checking', today))), 'Checking', undefined, '2026-12-07 09:00, Checking, pasted').data.transactions[0];
+    const typed: Transaction = {
+      id: randomId(), date: '2026-12-06', amountCents: -cents(3), note: '', description: 'Bean Hut', source: 'import', accountNickname: 'Checking',
+      dedupeKey: 'manual:2026-12-06-bean-hut-9', batch: 'Manual, pending',
+    };
+    const data = [filed, pasted, typed].reduce((d, r) => upsert(d, 'transactions', r), start);
+    const took = takePurchases(data, feed(other()), today);
+    expect(took).toMatchObject({ removed: 0, added: 1 });
+    expect(took.data.transactions.filter((t) => t.id !== took.data.transactions.at(-1)!.id)).toEqual([filed, pasted, typed]);
+  });
+
+  it('a pasted charge counts on its tab now, and the bank charge takes it over in place when it comes', () => {
+    const rows = previewRows(start, asTypedIn(parsePasted('12/05 CORNER SHOP 6.50 pending', 'Checking', today)));
+    expect(rows[0].key.startsWith('manual:')).toBe(true);
+    const saved = importRows(start, rows, 'Checking', undefined, '2026-12-07 09:00, Checking, pasted').data;
+    const logged = takePurchases(saved, feed(), today).data;
+    const row = logged.transactions[0];
+    expect(isHandEntered(row)).toBe(true);
+    expect(tabPeriod(logged, snacks.id, today)).toMatchObject({ spentCents: 650 });
+    // pasting the same line again adds nothing
+    expect(previewRows(logged, asTypedIn(parsePasted('12/05 CORNER SHOP 6.50 pending', 'Checking', today)))[0]).toMatchObject({ alreadyImported: true, checked: false });
+    const bankRow = bought('2026-12-06', 6.5, 'POS DEBIT CORNER SHOP ####');
+    const took = takePurchases(logged, feed(bankRow), today);
+    expect(took).toMatchObject({ added: 0, replaced: 1 });
+    expect(took.data.transactions).toHaveLength(1);
+    expect(took.data.transactions[0]).toMatchObject({ id: row.id, dedupeKey: `bank:${bankRow.id}`, batch: BANK_BATCH, date: '2026-12-06' });
+    expect(tabPeriod(took.data, snacks.id, today)).toMatchObject({ spentCents: 650 });
+  });
+
+  it('is not taken off the forecast a second time when the balance already holds it', () => {
+    // the bank's available balance was read after the hold was placed: the hold is in it
+    const asOf = (d: AppData, when: string): AppData => ({ ...d, accounts: [{ ...d.accounts[0], balanceAsOf: when }] });
+    const p = bought('2026-12-07', 6.5, 'CORNER SHOP ####', { pending: true });
+    const spent = (d: AppData) => forecast(d, today).flatMap((day) => day.outs).filter((o) => o.label.endsWith('(spent)')).reduce((sum, o) => sum + o.cents, 0);
+    const inBalance = takePurchases(asOf(start, '2026-12-08T07:00'), feed(p), today).data;
+    expect(tabPeriod(inBalance, snacks.id, today)).toMatchObject({ spentCents: 650 });
+    expect(spent(inBalance)).toBe(0);
+    // posted or pending, the rule is the same
+    expect(forecast(takePurchases(inBalance, feed({ ...p, pending: false }), today).data, today)).toEqual(forecast(inBalance, today));
+    // read before the charge: the balance does not hold it yet, so it comes off once
+    const notYet = takePurchases(asOf(start, '2026-12-06T07:00'), feed(p), today).data;
+    expect(spent(notYet)).toBe(650);
   });
 });
