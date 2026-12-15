@@ -17,6 +17,7 @@ export interface DayOut {
   lateFeeCents?: number;
   /** Was due before the balance's as-of date and is still unpaid. */
   carried: boolean;
+  kind?: string;
 }
 export interface ForecastDay {
   date: ISODate;
@@ -42,7 +43,8 @@ export const horizonEnd = (data: AppData, todayDate: ISODate): ISODate =>
  *   date (marked "still owed") are also subtracted that first day.
  * - Everyday spending, if on, comes out each day after the as-of date.
  */
-export interface Scenario { cut?:number; rise?:number; delay?:number; shock?:number; withdrawalsFirst?:boolean }
+export const beforeDeposits=(day:ForecastDay)=>day.balanceCents-day.ins.reduce((s,p)=>s+p.cents,0)
+export interface Scenario { cut?:number; rise?:number; delay?:number; shock?:number }
 export function forecast(data: AppData, todayDate: ISODate, scenario:Scenario={}): ForecastDay[] {
   const start = asOfDate(data);
   const end = horizonEnd(data, todayDate);
@@ -68,6 +70,7 @@ export function forecast(data: AppData, todayDate: ISODate, scenario:Scenario={}
         label: payment.part
           ? `${occ.name} (payment ${payment.part.index} of ${payment.part.of})`
           : occ.partlyPaidCents ? `${occ.name} (rest)` : occ.name,
+        kind: occ.amountStatus,
         cents: occ.amountStatus==='estimate' ? Math.round(payment.cents*(100+(scenario.rise??0))/100) : payment.cents,
         dueDate: occ.dueDate,
         obligationId: occ.obligationId,
@@ -85,7 +88,11 @@ export function forecast(data: AppData, todayDate: ISODate, scenario:Scenario={}
     const kind = pay.status==='landed' ? 'actual' : pay.ownAmount ? 'confirmed' : pay.amountStatus;
     const date = addDays(pay.landDate, kind==='actual'?0:scenario.delay??0);
     const list = insByDay.get(date) ?? [];
-    list.push({ label: pay.label, kind, cents: kind==="estimate"?Math.round(pay.cents*(100-(scenario.cut??0))/100):pay.cents, planned: pay.status !== 'landed' });
+    const semi = data.streams.find(s => s.id === pay.streamId)?.semi;
+    const tips = semi && pay.datedDate >= semi.from && !pay.ownAmount && kind !== 'actual' ? semi.tips : 0;
+    const estimated = kind === 'estimate' ? pay.cents : tips;
+    const adjusted = pay.cents - Math.round(estimated * (scenario.cut ?? 0) / 100);
+    list.push({ label: pay.label, kind: tips ? kind + " base + estimated tips" : kind, cents: adjusted, planned: pay.status !== 'landed' });
     insByDay.set(date, list);
   }
 
