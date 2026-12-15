@@ -31,6 +31,7 @@ export interface Account extends Stamped {
 }
 
 export interface IncomeStream extends Stamped {
+  semi?: {from:string;days:[number,number];shift:number;holidays:string[];tips:number}
   id: string;
   owner: Owner;
   label: string;

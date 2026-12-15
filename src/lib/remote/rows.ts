@@ -43,7 +43,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
   streams: {
     name: 'streams',
     fields: [
-      ['owner', 'owner', 'text'], ['label', 'label', 'text'], ['cadence', 'cadence', 'text'], ['anchorDate', 'anchor_date', 'date'],
+      ['semi','semi','json'], ['owner', 'owner', 'text'], ['label', 'label', 'text'], ['cadence', 'cadence', 'text'], ['anchorDate', 'anchor_date', 'date'],
       ['landOffsetDays', 'land_offset_days', 'int', 0], ['plannedCents', 'planned_cents', 'int'], ['amountStatus', 'amount_status', 'text'],
       ['includeInForecast', 'include_in_forecast', 'bool'], ['startDate', 'start_date', 'date'], ['endDate', 'end_date', 'date'],
       ['archived', 'archived', 'bool'], ['role', 'role', 'text'], ['matchWords', 'match_words', 'list'], ['note', 'note', 'text', ''],

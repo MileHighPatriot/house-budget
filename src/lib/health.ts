@@ -3,6 +3,7 @@ import {monthKey,monthStart,monthEnd,addMonths} from './dates'
 import {occurrences} from './schedule'
 import {forecast} from './forecast'
 export interface Plan {
+ target?:number; business?:Business[]
  roles?:Record<string,string>
 }
 export function reserves(data:AppData){
@@ -29,4 +30,12 @@ export function simulation(data:AppData,today:string,date:string,amount:number,a
  const days=forecast(data,today)
  const end=days[days.length-1]
  return {free:amount-allocated,end:date>=today&&date>=days[0].date&&date<=end.date?end.balanceCents+amount-allocated:undefined}
+}
+export interface Business {name:string;month:string;gross:number;expenses:number;tax:number;projected:boolean;row:string}
+export function business(data:AppData,month:string){
+ const entries=(data.settings.health?.business??[]).filter(e=>e.month===month)
+ const ids=new Set(entries.filter(e=>!e.projected).map(e=>e.row))
+ const transferred=data.transactions.filter(t=>ids.has(t.id)&&t.amountCents>0&&monthKey(t.date)===month).reduce((s,t)=>s+t.amountCents,0)
+ const net=(projected:boolean)=>entries.filter(e=>e.projected===projected).reduce((s,e)=>s+e.gross-e.expenses-e.tax,0)
+ return {entries,transferred,confirmed:net(false),projected:net(true)}
 }

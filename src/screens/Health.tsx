@@ -1,3 +1,4 @@
+import {IncomePlan} from "./IncomePlan"
 import {Planning} from "./Planning";import {reserves} from "../lib/health"
 import {useState} from 'react'
 import {useApp} from '../ui/ctx'
@@ -38,4 +39,4 @@ return <article key={name}><h3>{name}</h3>
 <p>Low {fmt(Math.min(...days.map(low)))} · End {fmt(days[days.length-1].balanceCents)}</p>
 {first?<strong>Below floor {first.date} · Recovery {days.find(d=>d.date>=first.date&&d.balanceCents>=floor)?.date??'beyond forecast'}</strong>:'Above or at floor'}
 <details><summary>Daily closing balances</summary>{days.map(d=><p key={d.date}>{d.date} · {fmt(d.balanceCents)}<br/>{[...d.ins.map(p=>p.label+' '+p.kind+' '+fmt(p.cents)),...d.outs.map(o=>o.label+' −'+fmt(o.cents)),d.everydayCents?'Daily −'+fmt(d.everydayCents):''].filter(Boolean).join(' · ')}</p>)}</details></article>
-})}</section><Planning/></div>}
+})}</section><Planning/><IncomePlan/></div>}
