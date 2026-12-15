@@ -43,7 +43,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
   streams: {
     name: 'streams',
     fields: [
-      ['owner', 'owner', 'text'], ['label', 'label', 'text'], ['cadence', 'cadence', 'text'], ['anchorDate', 'anchor_date', 'date'],
+      ['semi','semi','json'], ['owner', 'owner', 'text'], ['label', 'label', 'text'], ['cadence', 'cadence', 'text'], ['anchorDate', 'anchor_date', 'date'],
       ['landOffsetDays', 'land_offset_days', 'int', 0], ['plannedCents', 'planned_cents', 'int'], ['amountStatus', 'amount_status', 'text'],
       ['includeInForecast', 'include_in_forecast', 'bool'], ['startDate', 'start_date', 'date'], ['endDate', 'end_date', 'date'],
       ['archived', 'archived', 'bool'], ['role', 'role', 'text'], ['matchWords', 'match_words', 'list'], ['note', 'note', 'text', ''],
@@ -167,6 +167,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
   settings: {
     name: 'settings',
     fields: [
+      ['health','health','json'],
       ['horizonDays', 'horizon_days', 'int'], ['cushionCents', 'cushion_cents', 'int', 0], ['includeEveryday', 'include_everyday', 'bool', false],
       ['everydayDailyCents', 'everyday_daily_cents', 'int', 0], ['everydayStatus', 'everyday_status', 'text'], ['tipsTabId', 'tips_tab_id', 'uuid'],
     ],

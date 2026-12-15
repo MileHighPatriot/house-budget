@@ -81,6 +81,11 @@ const cadenceDays = (s: IncomeStream) => (s.cadence === 'weekly' ? 7 : 14);
 
 /** Dated paydays (anchor plus multiples of the cadence, both directions) in [from, to]. */
 export function datedPaydays(stream: IncomeStream, from: ISODate, to: ISODate): ISODate[] {
+  const semi=stream.semi
+  if(semi && to>=semi.from){
+    const old=from<semi.from?datedPaydays({...stream,semi:undefined},from,addDays(semi.from,-1)):[]
+    return [...old,...dueDates({type:'twice-monthly',days:semi.days},from>semi.from?from:semi.from,to)]
+  }
   const step = cadenceDays(stream);
   const k = Math.ceil(diffDays(from, stream.anchorDate) / step);
   const out: ISODate[] = [];
@@ -89,7 +94,15 @@ export function datedPaydays(stream: IncomeStream, from: ISODate, to: ISODate): 
 }
 
 export const expectedLand = (stream: IncomeStream, dated: ISODate): ISODate =>
-  addDays(dated, -stream.landOffsetDays);
+  adjustLand(stream,dated);
+function adjustLand(stream:IncomeStream,dated:string){
+ let day=addDays(dated,-stream.landOffsetDays)
+ const rule=stream.semi
+ if(rule && dated>=rule.from && Math.abs(rule.shift)===1){
+ for(let i=0;i<14&&([0,6].includes(weekday(day))||rule.holidays.includes(day));i++) day=addDays(day,rule.shift)
+ }
+ return day
+}
 
 function buildPay(stream: IncomeStream, dated: ISODate, stored?: PayOverride, link?: Link, extra = false): PayOccurrence {
   const expectedLandDate = expectedLand(stream, dated);
@@ -102,7 +115,7 @@ function buildPay(stream: IncomeStream, dated: ISODate, stored?: PayOverride, li
   const landed = status === 'landed';
   // An expected payday can carry its own amount (a short check, a bigger one): stored where the actual goes.
   const ownAmount = status === 'expected' && o?.actualCents !== undefined;
-  const plannedCents = ownAmount ? o!.actualCents! : stream.plannedCents;
+  const plannedCents = ownAmount ? o!.actualCents! : stream.plannedCents+(stream.semi&&dated>=stream.semi.from?stream.semi.tips:0);
   return {
     streamId: stream.id,
     owner: stream.owner,

@@ -7,7 +7,7 @@ import { fmt } from './money';
 import { allPay, countsInForecast, occurrences } from './schedule';
 import type { AppData, ISODate } from './types';
 
-export interface DayIn { label: string; cents: number; planned: boolean }
+export interface DayIn { label: string; cents: number; planned: boolean; kind?: string }
 export interface DayOut {
   label: string;
   cents: number;
@@ -17,6 +17,7 @@ export interface DayOut {
   lateFeeCents?: number;
   /** Was due before the balance's as-of date and is still unpaid. */
   carried: boolean;
+  kind?: string;
 }
 export interface ForecastDay {
   date: ISODate;
@@ -42,7 +43,9 @@ export const horizonEnd = (data: AppData, todayDate: ISODate): ISODate =>
  *   date (marked "still owed") are also subtracted that first day.
  * - Everyday spending, if on, comes out each day after the as-of date.
  */
-export function forecast(data: AppData, todayDate: ISODate): ForecastDay[] {
+export const beforeDeposits=(day:ForecastDay)=>day.balanceCents-day.ins.reduce((s,p)=>s+p.cents,0)
+export interface Scenario { cut?:number; rise?:number; delay?:number; shock?:number }
+export function forecast(data: AppData, todayDate: ISODate, scenario:Scenario={}): ForecastDay[] {
   const start = asOfDate(data);
   const end = horizonEnd(data, todayDate);
   const { cushionCents, includeEveryday, everydayDailyCents } = data.settings;
@@ -67,7 +70,8 @@ export function forecast(data: AppData, todayDate: ISODate): ForecastDay[] {
         label: payment.part
           ? `${occ.name} (payment ${payment.part.index} of ${payment.part.of})`
           : occ.partlyPaidCents ? `${occ.name} (rest)` : occ.name,
-        cents: payment.cents,
+        kind: occ.amountStatus,
+        cents: occ.amountStatus==='estimate' ? Math.round(payment.cents*(100+(scenario.rise??0))/100) : payment.cents,
         dueDate: occ.dueDate,
         obligationId: occ.obligationId,
         lateDate: occ.lateDate,
@@ -81,17 +85,24 @@ export function forecast(data: AppData, todayDate: ISODate): ForecastDay[] {
   const insByDay = new Map<ISODate, DayIn[]>();
   for (const pay of allPay(data, addDays(start, 1), end, true)) {
     if (pay.status === 'skipped') continue;
-    const list = insByDay.get(pay.landDate) ?? [];
-    list.push({ label: pay.label, cents: pay.cents, planned: pay.status !== 'landed' });
-    insByDay.set(pay.landDate, list);
+    const kind = pay.status==='landed' ? 'actual' : pay.ownAmount ? 'confirmed' : pay.amountStatus;
+    const date = addDays(pay.landDate, kind==='actual'?0:scenario.delay??0);
+    const list = insByDay.get(date) ?? [];
+    const semi = data.streams.find(s => s.id === pay.streamId)?.semi;
+    const tips = semi && pay.datedDate >= semi.from && !pay.ownAmount && kind !== 'actual' ? semi.tips : 0;
+    const estimated = kind === 'estimate' ? pay.cents : tips;
+    const adjusted = pay.cents - Math.round(estimated * (scenario.cut ?? 0) / 100);
+    list.push({ label: pay.label, kind: tips ? kind + " base + estimated tips" : kind, cents: adjusted, planned: pay.status !== 'landed' });
+    insByDay.set(date, list);
   }
 
+  if(scenario.shock) push(maxDate(start,todayDate),{label:'Unexpected expense',cents:scenario.shock,dueDate:todayDate,obligationId:'',carried:false});
   const days: ForecastDay[] = [];
   let balance = data.accounts[0].balanceCents;
   for (let d = start; d <= end; d = addDays(d, 1)) {
     const ins = insByDay.get(d) ?? [];
     const outs = outsByDay.get(d) ?? [];
-    const everydayCents = includeEveryday && d > start ? everydayDailyCents : 0;
+    const everydayCents = includeEveryday && d > start ? Math.round(everydayDailyCents*(100+(data.settings.everydayStatus==="estimate"?scenario.rise??0:0))/100) : 0;
     balance += ins.reduce((s, x) => s + x.cents, 0);
     balance -= outs.reduce((s, x) => s + x.cents, 0);
     balance -= everydayCents;

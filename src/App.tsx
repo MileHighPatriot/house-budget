@@ -1,3 +1,4 @@
+import {Health} from './screens/Health';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { today as todayNow } from './lib/dates';
 import { isEmpty } from './lib/empty';
@@ -39,7 +40,7 @@ const TABS: { view: View; label: string; icon: string }[] = [
   { view: 'charts', label: 'Charts', icon: 'M4 20V4m0 16h16M8 16l4-5 3 3 5-7' },
 ];
 const TITLES: Record<View, string> = {
-  home: 'House Budget', due: 'Due', estimate: 'Estimate', in: 'Coming in', out: 'Going out', charts: 'Charts', goals: 'Goals', settings: 'Settings', categories: 'Categories', import: 'Import bank CSV', entries: 'Entries',
+  health:'Financial Health', home: 'House Budget', due: 'Due', estimate: 'Estimate', in: 'Coming in', out: 'Going out', charts: 'Charts', goals: 'Goals', settings: 'Settings', categories: 'Categories', import: 'Import bank CSV', entries: 'Entries',
 };
 const VIEWS = Object.keys(TITLES) as View[];
 const viewFromHash = (): View => {
@@ -232,6 +233,8 @@ export function App() {
           </section>
         )}
         <ReminderBanner />
+        {view==='health' && <Health />}
+        {view==='home' && <button className="btn" onClick={()=>go('health')}>Financial Health →</button>}
         {view === 'home' && <Home />}
         {view === 'due' && <Due />}
         {view === 'estimate' && <Estimate />}
