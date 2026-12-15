@@ -1,3 +1,4 @@
+import {Planning} from "./Planning";import {reserves} from "../lib/health"
 import {useState} from 'react'
 import {useApp} from '../ui/ctx'
 import {fmt} from '../lib/money'
@@ -20,7 +21,7 @@ const cases:[string,Scenario][]=[['Expected',{}],['Conservative',{cut,rise}],['S
 return <div className="health">
 <section className="card"><div className="row between">Available balance <strong>{fmt(account.balanceCents)}</strong></div>
 <p>As of {account.balanceAsOf} {account.balanceAsOf.slice(0,10)<today && ' · Refresh balance'}</p>
-<h2>{fmt(safe.cents)} safe to spend</h2>
+<h2>{fmt(Math.max(0,safe.cents-reserves(data).held))} safe to spend after reserves</h2>
 <p>Next pay · {safe.payday? safe.payday.label+' '+safe.payday.date:'None in forecast'}</p>
 <p>{month} projected net {fmt(net)} ({fmt(summary.inCents)} in / {fmt(summary.outCents)} out)</p>
 <button className="btn" onClick={()=>go('due')}>Overdue {fmt(overdue)} · Deferred {fmt(deferred)}</button>
@@ -37,4 +38,4 @@ return <article key={name}><h3>{name}</h3>
 <p>Low {fmt(Math.min(...days.map(low)))} · End {fmt(days[days.length-1].balanceCents)}</p>
 {first?<strong>Below floor {first.date} · Recovery {days.find(d=>d.date>=first.date&&d.balanceCents>=floor)?.date??'beyond forecast'}</strong>:'Above or at floor'}
 <details><summary>Daily closing balances</summary>{days.map(d=><p key={d.date}>{d.date} · {fmt(d.balanceCents)}<br/>{[...d.ins.map(p=>p.label+' '+p.kind+' '+fmt(p.cents)),...d.outs.map(o=>o.label+' −'+fmt(o.cents)),d.everydayCents?'Daily −'+fmt(d.everydayCents):''].filter(Boolean).join(' · ')}</p>)}</details></article>
-})}</section></div>}
+})}</section><Planning/></div>}

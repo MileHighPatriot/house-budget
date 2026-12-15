@@ -167,6 +167,7 @@ export const TABLES: Record<SyncTable, TableSpec> = {
   settings: {
     name: 'settings',
     fields: [
+      ['health','health','json'],
       ['horizonDays', 'horizon_days', 'int'], ['cushionCents', 'cushion_cents', 'int', 0], ['includeEveryday', 'include_everyday', 'bool', false],
       ['everydayDailyCents', 'everyday_daily_cents', 'int', 0], ['everydayStatus', 'everyday_status', 'text'], ['tipsTabId', 'tips_tab_id', 'uuid'],
     ],

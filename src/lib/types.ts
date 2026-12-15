@@ -312,6 +312,7 @@ export interface Snapshot extends Stamped {
 
 /** The forecast settings are shared by the household. The reminder is this device's own. */
 export interface Settings extends Stamped {
+  health?: import("./health").Plan;
   horizonDays: number;
   cushionCents: number;
   includeEveryday: boolean;
