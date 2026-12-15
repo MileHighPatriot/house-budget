@@ -319,3 +319,4 @@ table.data.wraps td.n { white-space: normal; }
 .est-chip .est-real { font-size: 10px; font-weight: 600; color: var(--text-2); }
 .est-chip .est-real.neg { color: var(--red-text); }
 .est-chip[aria-pressed='true'] .est-real { color: inherit; }
+.health {overflow-wrap:anywhere} .health label,.health summary,.health article {display:block;padding:10px 0} .health summary {cursor:pointer;text-decoration:underline} .health input,.health select {display:block;width:100%;min-height:44px;font:inherit} .health article {border-top:1px solid currentColor}
