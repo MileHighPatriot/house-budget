@@ -8,7 +8,6 @@ import { filterEntries, undoBulk } from '../src/lib/bulk';
 import { categorizePlan, categorizeUncategorized, isUncategorized, merchantKey, needsCategory, pickCategory, ruleTextFor, samePlace, uncategorizedWith } from '../src/lib/categorize';
 import { addRule, previewRows } from '../src/lib/csv';
 import { parsePasted } from '../src/lib/paste';
-import { autoLog } from '../src/lib/tabCharges';
 import { tabPeriod } from '../src/lib/tabs';
 import type { AppData, Obligation, Transaction } from '../src/lib/types';
 import { UNCATEGORIZED_ID } from '../src/lib/types';
@@ -107,22 +106,21 @@ describe('Categorize uncategorized', () => {
     expect(isUncategorized(back, back.transactions.find((t) => t.id === ruled.id)!)).toBe(true);
   });
 
-  it('then runs the tab matcher: a purchase at a tab store goes on the tab once', () => {
+  it('changes categories without attaching any matching merchant rows', () => {
     const tab: Obligation = {
       id: randomId(), name: 'Snacks', kind: 'expense', amountCents: 4000, amountStatus: 'estimate', schedule: { type: 'weekly', date: FRI },
       includeInForecast: true, review: 'done', status: 'active', startDate: FRI, notes: '', tabFrom: FRI, matchWords: ['BEAN HUT'],
     };
     const charge = row('2026-12-05', 6.5, 'BEAN HUT ####');
-    // what was already here goes on the tab first, so only the new charge is left to place
-    const withTab = withRows(autoLog(upsert(data, 'obligations', tab), today).data, charge);
+    const withTab = withRows(upsert(data, 'obligations', tab), charge);
     const before = tabPeriod(withTab, tab.id, today)!.spentCents;
     const done = categorizeUncategorized(withTab, today);
-    expect(tabPeriod(done.data, tab.id, today)!.spentCents - before).toBe(650);
-    expect(done.logged.map((l) => l.rowId)).toEqual([charge.id]);
+    expect(tabPeriod(done.data, tab.id, today)!.spentCents).toBe(before);
+    expect(done.data.matches).toEqual(withTab.matches);
     // again: nothing more is set and the tab does not move
     const again = categorizeUncategorized(done.data, today);
     expect(again.changed).toBe(0);
-    expect(tabPeriod(again.data, tab.id, today)!.spentCents - before).toBe(650);
+    expect(tabPeriod(again.data, tab.id, today)!.spentCents).toBe(before);
   });
 
   it('offers the words a place shares as the text of its rule, and finds the rows that rule would set', () => {

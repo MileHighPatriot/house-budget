@@ -16,7 +16,6 @@ import {
 import type {
   AmountStatus, AppData, FundedBy, Goal, IncomeStream, Obligation, OccurrenceStatus, Schedule, Transaction,
 } from '../lib/types';
-import { autoLog, autoLogText } from '../lib/tabCharges';
 import type { Ctx } from './ctx';
 import { openTargetMatch } from './MatchSheets';
 import { openPlan } from './PlanSheet';
@@ -194,7 +193,6 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
   const next = ob ? nextOpenDue(ctx.data, ob.id, ctx.today) : undefined;
   const monthlyOrTwice = (v: Values) => v.sched === 'monthly' || v.sched === 'twice-monthly';
   const anchored = (v: Values) => ANCHORED.includes(str(v.sched));
-  const tabOn = (v: Values) => v.sched === 'weekly' && v.tab === true;
   const builtIn = new Set(ctx.data.categories.filter((c) => c.kind).map((c) => c.id));
   const fields: Field[] = [
     { key: 'name', label: 'Name', type: 'text' },
@@ -205,7 +203,7 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       options: (Object.keys(KIND_LABEL) as Obligation['kind'][]).map((k) => ({ value: k, label: KIND_LABEL[k] })),
     },
     {
-      key: 'category', label: 'Category (for the Out screen and charts)', type: 'select',
+      key: 'category', label: 'Category (for the Out screen and charts)', type: 'select', optional: true,
       options: [{ value: '', label: 'No category yet' }, ...categoryOptions(ctx.data, ob?.categoryId).filter((o) => !builtIn.has(o.value))],
     },
     {
@@ -213,9 +211,6 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       options: SCHEDULE_OPTIONS,
     },
     { key: 'first', label: 'A day it is due (it repeats from this day)', type: 'date', showIf: anchored },
-    { key: 'tab', label: 'Spending tab', type: 'toggle', showIf: (v) => v.sched === 'weekly' },
-    { key: 'roll', label: 'Leftover rolls over', type: 'toggle', showIf: tabOn },
-    { key: 'words', label: 'Match words for card purchases (comma separated). Card purchases with these words are counted when the connected bank reports them. Cash is not: add it by hand.', type: 'text', optional: true, placeholder: 'CORNER SHOP', showIf: tabOn },
     { key: 'day', label: 'Due day of the month', type: 'number', showIf: monthlyOrTwice },
     { key: 'day2', label: 'Second due day', type: 'number', showIf: (v) => v.sched === 'twice-monthly' },
     { key: 'date', label: 'Due date', type: 'date', showIf: (v) => v.sched === 'once' },
@@ -224,10 +219,10 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
     { key: 'include', label: 'Include in forecast', type: 'toggle' },
     { key: 'confirmNote', label: 'What still needs confirming (blank if nothing)', type: 'text', optional: true },
     { key: 'notes', label: 'Notes', type: 'text', optional: true },
-    { key: 'words', label: 'Match words for bank rows (comma separated)', type: 'text', optional: true, placeholder: 'ELECTRIC CO, CITY WATER', showIf: (v) => !tabOn(v) },
-    { key: 'tolCents', label: 'Match tolerance in dollars (blank = $1.00 or 2%)', type: 'money', optional: true, showIf: (v) => !tabOn(v) },
-    { key: 'daysBefore', label: 'Match up to this many days before the due date (blank = 7)', type: 'number', optional: true, showIf: (v) => !tabOn(v) },
-    { key: 'daysAfter', label: 'Match up to this many days after the due date (blank = 10)', type: 'number', optional: true, showIf: (v) => !tabOn(v) },
+    { key: 'words', label: 'Match words for bank rows (comma separated)', type: 'text', optional: true, placeholder: 'ELECTRIC CO, CITY WATER', showIf: () => !ob?.tabFrom },
+    { key: 'tolCents', label: 'Match tolerance in dollars (blank = $1.00 or 2%)', type: 'money', optional: true, showIf: () => !ob?.tabFrom },
+    { key: 'daysBefore', label: 'Match up to this many days before the due date (blank = 7)', type: 'number', optional: true, showIf: () => !ob?.tabFrom },
+    { key: 'daysAfter', label: 'Match up to this many days after the due date (blank = 10)', type: 'number', optional: true, showIf: () => !ob?.tabFrom },
   ];
   return {
     title: ob ? 'Edit bill' : 'Add bill',
@@ -249,8 +244,6 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
       confirmNote: ob?.confirmNote ?? '',
       notes: ob?.notes ?? '',
       words: (ob?.matchWords ?? []).join(', '),
-      tab: !!ob?.tabFrom,
-      roll: ob?.tabRollover === true,
       tolCents: ob?.matchToleranceCents !== undefined ? toInput(ob.matchToleranceCents) : '',
       daysBefore: ob?.matchDaysBefore !== undefined ? String(ob.matchDaysBefore) : '',
       daysAfter: ob?.matchDaysAfter !== undefined ? String(ob.matchDaysAfter) : '',
@@ -299,14 +292,13 @@ export function billSpec(ctx: Ctx, ob?: Obligation): FormSpec {
         ...(ob?.matchTolerancePct !== undefined ? { matchTolerancePct: ob.matchTolerancePct } : {}),
         ...(str(v.daysBefore) ? { matchDaysBefore: Math.abs(Number(str(v.daysBefore))) } : {}),
         ...(str(v.daysAfter) ? { matchDaysAfter: Math.abs(Number(str(v.daysAfter))) } : {}),
-        // a tab begins at the start of the week it is switched on in: earlier weeks stay as they were
-        ...(tabOn(v) ? { tabFrom: ob?.tabFrom ?? addDays(str(v.first), Math.floor(diffDays(ctx.today, str(v.first)) / 7) * 7), ...(v.roll === true ? { tabRollover: true } : {}) } : {}),
+        // Preserve the legacy marker so this budget stays out of match suggestions.
+        ...(ob?.tabFrom ? { tabFrom: ob.tabFrom } : {}),
+        ...(ob?.tabRollover !== undefined ? { tabRollover: ob.tabRollover } : {}),
         notes: str(v.notes),
       };
-      // purchases already imported from this tab's stores are logged straight away
-      const logged = autoLog(upsert(ctx.data, 'obligations', next), ctx.today).logged;
-      ctx.update((d) => autoLog(upsert(d, 'obligations', next), ctx.today).data);
-      ctx.toast(logged.length ? `${ob ? 'Bill saved' : 'Bill added'}. ${autoLogText(logged)}` : ob ? 'Bill saved' : 'Bill added');
+      ctx.update((d) => upsert(d, 'obligations', next));
+      ctx.toast(ob ? 'Bill saved' : 'Bill added');
     },
     topActions: ob
       ? [
@@ -369,9 +361,7 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
   const base = amountOn(occ.obligation, occ.dueDate);
   return {
     title: `${occ.name}, due ${fmtDay(occ.dueDate)}`,
-    note: occ.tab
-      ? 'This week is a spending tab. Change its amount here. Marking it paid, skipped or paid elsewhere settles the week by hand and takes it off the tab.'
-      : occ.confirmNote || undefined,
+    note: occ.confirmNote || undefined,
     fields: [
       {
         key: 'status', label: 'Status', type: 'select',
@@ -395,7 +385,7 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
       feeAccepted: occ.feeAccepted,
       // a tab week is stored as unpaid even once it reads as settled
       status: occ.tab ? 'unpaid' : occ.status,
-      // a tab week shows its own amount: what was carried is worked out, never stored
+      // Edit the base amount separately from explicitly allocated tips.
       amount: occ.amountUnknown ? '' : toInput(occ.tab ? occ.tab.baseCents : occ.status === 'paid' ? (occ.paidCents ?? occ.amountCents) : occ.amountCents),
       amountStatus: occ.amountStatus,
       paidDate: occ.paidDate ?? ctx.today,
@@ -438,7 +428,9 @@ export function occurrenceSpec(ctx: Ctx, occ: Occurrence): FormSpec {
       { label: 'Copy to another day', keepOpen: true, run: () => ctx.openForm(copyBillSpec(ctx, occ.obligation, occ)) },
     ],
     actions: [
-      { label: 'Find match', keepOpen: true, run: () => openTargetMatch(ctx, { type: 'bill', obligationId: occ.obligationId, dueDate: occ.dueDate }) },
+      ...(!occ.obligation.tabFrom || occ.matchedRowIds.length
+        ? [{ label: occ.obligation.tabFrom ? 'Review matches' : 'Find match', keepOpen: true, run: () => openTargetMatch(ctx, { type: 'bill', obligationId: occ.obligationId, dueDate: occ.dueDate }) }]
+        : []),
       { label: 'Edit the bill itself', keepOpen: true, run: () => ctx.openForm(billSpec(ctx, occ.obligation)) },
       ...(occ.extra
         ? [{

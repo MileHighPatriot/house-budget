@@ -258,21 +258,21 @@ describe('across two weeks', () => {
   const today = '2026-12-12'; // the second week
   const build = (ob: Obligation) => cashTip(start(ob, '2026-12-12T07:00'), ob, '2026-12-06', 20);
 
-  it('unspent tips roll forward with the rest when leftover rolls over, and can still be released', () => {
+  it('keeps previously allocated tips available for release without rolling the budget forward', () => {
     const ob = tabBill({ tabRollover: true });
     const d = spend(build(ob), ob, '2026-12-07', 10, today);
     expect(tabWeek(d, ob.id, FRI, today)!).toMatchObject({
-      ended: true, tipsLandedCents: 2000, tipsLeftCents: 2000, tipsCarriedOutCents: 2000, baseLeftCents: 3000, carriedOutCents: 3000,
+      ended: true, tipsLandedCents: 2000, tipsLeftCents: 2000, tipsCarriedOutCents: 2000, baseLeftCents: 3000,
     });
     const w = tabPeriod(d, ob.id, today)!;
     expect(w).toMatchObject({
-      start: NEXT, carriedInCents: 3000, tipsCarriedInCents: 2000, tipsLandedCents: 0, tipsLeftCents: 2000,
-      baseAllowanceCents: 7000, allowanceCents: 9000, leftCents: 9000,
+      start: NEXT, tipsCarriedInCents: 2000, tipsLandedCents: 0, tipsLeftCents: 2000,
+      baseAllowanceCents: 4000, allowanceCents: 6000, leftCents: 6000,
     });
     expect(tipsAdded(w)).toBe('+ $20.00 tips');
     const released = release(d, ob, 15, today);
     expect(low(released, today) - low(d, today)).toBe(1500);
-    expect(tabPeriod(released, ob.id, today)!).toMatchObject({ tipsReleasedCents: 1500, tipsLeftCents: 500, baseLeftCents: 7000 });
+    expect(tabPeriod(released, ob.id, today)!).toMatchObject({ tipsReleasedCents: 1500, tipsLeftCents: 500, baseLeftCents: 4000 });
     // and what is left keeps rolling
     expect(tabWeek(released, ob.id, THIRD, '2026-12-19')!.tipsCarriedInCents).toBe(500);
   });
@@ -280,7 +280,7 @@ describe('across two weeks', () => {
   it('unspent tips go back to the account with the rest when leftover goes back', () => {
     const ob = tabBill();
     const d = spend(build(ob), ob, '2026-12-07', 10, today);
-    expect(tabWeek(d, ob.id, FRI, today)!).toMatchObject({ ended: true, tipsLeftCents: 2000, tipsCarriedOutCents: 0, carriedOutCents: 0 });
+    expect(tabWeek(d, ob.id, FRI, today)!).toMatchObject({ ended: true, tipsLeftCents: 2000, tipsCarriedOutCents: 0 });
     expect(tabPeriod(d, ob.id, today)!).toMatchObject({ tipsCarriedInCents: 0, tipsLeftCents: 0, allowanceCents: 4000 });
     expect(tipsLeft(d, ob.id, today)).toBe(0);
     // nothing is held back for the week that ended: the money numbers are the ones with no tips
@@ -295,26 +295,24 @@ describe('going over with tips in the tab', () => {
   const build = (ob: Obligation, dollars: number) =>
     spend(cashTip(start(ob, '2026-12-12T07:00'), ob, '2026-12-05', 10), ob, '2026-12-07', dollars, today);
 
-  it('uses the base first, then the tips, then carries the rest as an overspend', () => {
+  it('uses the base first, then the tips, without reducing the next weekly budget', () => {
     const ob = tabBill({ tabRollover: true });
     const d = build(ob, 60);
     const first = tabWeek(d, ob.id, FRI, today)!;
     expect(first).toMatchObject({
       allowanceCents: 5000, spentCents: 6000, baseLeftCents: 0, tipsSpentCents: 1000, tipsLeftCents: 0, overCents: 1000,
-      carriedOutCents: -1000, tipsCarriedOutCents: 0,
+      tipsCarriedOutCents: 0,
     });
     expect(tabLine(first)).toBe('$60.00 of $50.00 spent, $10.00 over');
-    expect(tabPeriod(d, ob.id, today)!).toMatchObject({ carriedInCents: -1000, baseAllowanceCents: 3000, allowanceCents: 3000, tipsLeftCents: 0 });
-    // the same spending with no tips would have carried the tips' worth more
-    const none = { ...d, tips: [] };
-    expect(tabPeriod(none, ob.id, today)!.carriedInCents).toBe(-2000);
+    expect(tabPeriod(d, ob.id, today)!).toMatchObject({ baseAllowanceCents: 4000, allowanceCents: 4000, tipsLeftCents: 0 });
+    expect(tabPeriod({ ...d, tips: [] }, ob.id, today)!.allowanceCents).toBe(4000);
   });
 
   it('is not carried when leftover goes back, exactly as before', () => {
     const ob = tabBill();
     const d = build(ob, 60);
-    expect(tabWeek(d, ob.id, FRI, today)!).toMatchObject({ overCents: 1000, carriedOutCents: 0 });
-    expect(tabPeriod(d, ob.id, today)!).toMatchObject({ carriedInCents: 0, allowanceCents: 4000 });
+    expect(tabWeek(d, ob.id, FRI, today)!).toMatchObject({ overCents: 1000 });
+    expect(tabPeriod(d, ob.id, today)!).toMatchObject({ allowanceCents: 4000 });
   });
 
   it('spends tips only after the base is gone', () => {
@@ -324,13 +322,13 @@ describe('going over with tips in the tab', () => {
     expect(tabWeek(build(ob, 46), ob.id, FRI, '2026-12-08')!).toMatchObject({ baseLeftCents: 0, tipsSpentCents: 600, tipsLeftCents: 400, overCents: 0 });
   });
 
-  it('an old overspend comes off the base, not off new tips', () => {
+  it('an old overspend leaves both the new budget and new tips alone', () => {
     const ob = tabBill({ tabRollover: true });
     // week one: 70 spent of 40. Week two: 12 of tips arrive.
     let d = spend(start(ob, '2026-12-13T07:00'), ob, '2026-12-07', 70, '2026-12-13');
     d = cashTip(d, ob, '2026-12-12', 12);
     expect(tabPeriod(d, ob.id, '2026-12-13')!).toMatchObject({
-      carriedInCents: -3000, baseAllowanceCents: 1000, tipsLandedCents: 1200, tipsLeftCents: 1200, allowanceCents: 2200,
+      baseAllowanceCents: 4000, tipsLandedCents: 1200, tipsLeftCents: 1200, allowanceCents: 5200,
     });
   });
 });
@@ -496,10 +494,10 @@ describe('every screen agrees, to the cent, with tips in a tab', () => {
     expect(tabPeriod(d, snacks.id, today)!).toMatchObject({
       baseAllowanceCents: 4000, tipsLandedCents: 1000, tipsSpentCents: 400, tipsLeftCents: 600, baseLeftCents: 0, allowanceCents: 5000, spentCents: 4400, leftCents: 600,
     });
-    // Coffee: 10 of base and 9 of tips rolled in; 6 more arrived; 5 released; 50 only expected
+    // Coffee: only the 9 of tips rolled in; 6 more arrived; 5 released; 50 only expected
     expect(tabPeriod(d, coffee.id, today)!).toMatchObject({
-      carriedInCents: 1000, baseAllowanceCents: 4000, tipsCarriedInCents: 900, tipsLandedCents: 600, tipsReleasedCents: 500, tipsLeftCents: 1000,
-      baseLeftCents: 2800, allowanceCents: 5000, leftCents: 3800, tipsExpectedCents: 5000,
+      baseAllowanceCents: 3000, tipsCarriedInCents: 900, tipsLandedCents: 600, tipsReleasedCents: 500, tipsLeftCents: 1000,
+      baseLeftCents: 1800, allowanceCents: 4000, leftCents: 2800, tipsExpectedCents: 5000,
     });
   });
 

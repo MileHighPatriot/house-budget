@@ -4,7 +4,6 @@
 
 import { bulkSetCategory, type BulkUndo } from './bulk';
 import { applyRules } from './csv';
-import { autoLog, type AutoLogged } from './tabCharges';
 import { nameWords, similarText } from '../../supabase/functions/_shared/purchases';
 import type { AppData, ISODate, Transaction } from './types';
 import { UNCATEGORIZED_ID } from './types';
@@ -77,14 +76,13 @@ export function categorizePlan(data: AppData): { rowId: string; categoryId: stri
     .filter((p) => p.from !== 'none');
 }
 
-export interface Categorized { data: AppData; changed: number; left: number; undo: BulkUndo; logged: AutoLogged[] }
+export interface Categorized { data: AppData; changed: number; left: number; undo: BulkUndo }
 
 /**
- * Gives every Uncategorized row the category a rule or history answers, then
- * runs the tab matcher, so a purchase at a tab's store lands on its week.
+ * Gives every Uncategorized row the category a rule or history answers.
  * A row that already has a category is never touched.
  */
-export function categorizeUncategorized(data: AppData, today: ISODate): Categorized {
+export function categorizeUncategorized(data: AppData, _today?: ISODate): Categorized {
   const plan = categorizePlan(data);
   const undo: BulkUndo = { categories: {}, matches: [] };
   let next = data;
@@ -96,9 +94,8 @@ export function categorizeUncategorized(data: AppData, today: ISODate): Categori
     Object.assign(undo.categories, done.undo.categories);
     undo.matches.push(...done.undo.matches);
   }
-  const auto = plan.length ? autoLog(next, today) : { data: next, logged: [] };
   const changed = Object.keys(undo.categories).length;
-  return { data: auto.data, changed, left: needsCategory(auto.data).length, undo, logged: auto.logged };
+  return { data: next, changed, left: needsCategory(next).length, undo };
 }
 
 /** The text a rule for this row's place would look for: the words its description shares with the other rows from the same place. */

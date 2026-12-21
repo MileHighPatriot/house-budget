@@ -2,6 +2,7 @@
 // the generated default are stored (the overrides).
 
 import { addDays, clampedDate, diffDays, fmtDay, fmtFull, parts, today as todayNow, weekday } from './dates';
+import { uniqueMatches } from './matchRows';
 import { isTab, tabWeeks, type TabWeek } from './tabs';
 import type {
   AmountStatus, AppData, IncomeStream, ISODate, Obligation, OccurrenceOverride,
@@ -26,7 +27,7 @@ export function links(data: AppData): Links {
   const out: Links = { bills: new Map(), pay: new Map() };
   if (data.matches.length === 0) return out;
   const rows = new Map(data.transactions.map((t) => [t.id, t]));
-  for (const m of data.matches) {
+  for (const m of uniqueMatches(data.matches)) {
     const row = rows.get(m.rowId);
     if (!row) continue;
     const [map, key] = m.target.type === 'bill'
@@ -353,7 +354,7 @@ function planPayments(parts: PlanPart[], paidCents: number, remainingCents: numb
 function buildOccurrence(ob: Obligation, dueDate: ISODate, o?: OccurrenceOverride, link?: Link, storedOnly = false, asOf?: ISODate, tab?: TabWeek): Occurrence {
   const base = amountOn(ob, dueDate);
   const lateDate = lateDateFor(ob, dueDate);
-  // A running tab's amount is the week's allowance: its own amount plus anything carried.
+  // Only explicitly allocated tips can supplement the entered budget.
   const amountCents = tab ? tab.allowanceCents : (o?.amountCents ?? base.amountCents);
   // Repeating spending that went by untouched before the balance was read is in that balance already: it is not owed.
   const lapsed = !tab && ob.kind === 'expense' && !o && !link && asOf !== undefined && dueDate < asOf;
@@ -431,7 +432,12 @@ export function occurrences(data: AppData, from: ISODate, to: ISODate, todayDate
     const tabs = isTab(ob) ? tabWeeks(data, ob, todayDate, to, matched) : undefined;
     for (const due of dueDates(ob.schedule, start, to)) {
       seen.add(due);
-      out.push(buildOccurrence(ob, due, byDue.get(due), linkOf(ob, due), false, asOf, tabs?.get(due)));
+      const week = tabs?.get(due);
+      // An unlinked budget uses the ordinary bill editor and its stored amount.
+      // Keep it available all week, even after a midweek balance refresh.
+      // Retain closed weeks so unused allowances do not become overdue bills.
+      const history = week && (week.ended || week.charges.length || week.tips.length || week.tipsCarriedInCents) ? week : undefined;
+      out.push(buildOccurrence(ob, due, byDue.get(due), linkOf(ob, due), false, week && !week.ended ? undefined : asOf, history));
     }
     for (const o of mine) {
       if (!seen.has(o.dueDate) && o.dueDate >= from && o.dueDate <= to) out.push(buildOccurrence(ob, o.dueDate, o, linkOf(ob, o.dueDate), true));

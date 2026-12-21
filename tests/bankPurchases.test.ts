@@ -81,7 +81,7 @@ describe('purchases from the bank', () => {
   const power = weekly('Car power', 25, { tabFrom: FRI, matchWords: ['VOLT FASTCHARGE'] });
   const start = withBills(snacks, power);
 
-  it('keeps every charge, and puts the ones that match a tab on its week', () => {
+  it('keeps every charge as an unmatched entry, including exact merchant hits', () => {
     const a = bought('2026-12-05', 6.5, 'CORNER SHOP #### DENVER');
     const b = bought('2026-12-07', 11.4, 'VOLT FASTCHARGE STATION', { pending: true });
     const other = bought('2026-12-06', 80, 'BIG GROCER');
@@ -89,11 +89,10 @@ describe('purchases from the bank', () => {
     const took = takePurchases(start, feed(a, b, other, loan), today);
     expect(took).toMatchObject({ added: 4, changed: 0, removed: 0, linked: 0 });
     expect(took.data.transactions.map((t) => t.id).sort()).toEqual([a.id, b.id, other.id, loan.id].sort());
-    expect(took.data.matches.map((m) => m.rowId).sort()).toEqual([a.id, b.id].sort());
-    expect(took.logged.map((l) => [l.name, l.cents])).toEqual([['Snacks', 650], ['Car power', 1140]]);
-    expect(tabPeriod(took.data, snacks.id, today)).toMatchObject({ spentCents: 650, leftCents: 3350 });
-    const w = tabPeriod(took.data, power.id, today)!;
-    expect(w.charges[0]).toMatchObject({ fromBank: true, pending: true, description: 'VOLT FASTCHARGE STATION' });
+    expect(took.data.matches).toEqual([]);
+    for (const ob of [snacks, power]) {
+      expect(tabPeriod(took.data, ob.id, today)).toMatchObject({ spentCents: 0, leftCents: ob.amountCents, charges: [] });
+    }
     expect(took.data.transactions.find((t) => t.id === b.id)!.batch).toBe(PENDING_BATCH);
     expect(took.data.transactions.find((t) => t.id === a.id)!.batch).toBe(BANK_BATCH);
   });
@@ -102,28 +101,27 @@ describe('purchases from the bank', () => {
     const paid = setOccurrenceStatus(start, power.id, FRI, 'paid');
     const took = takePurchases(paid, feed(bought('2026-12-05', 8, 'VOLT FASTCHARGE'), bought('2026-12-06', 6.5, 'CORNER SHOP')), today);
     expect(took.added).toBe(2);
-    expect(took.logged.map((l) => l.name)).toEqual(['Snacks']);
-    expect(took.data.matches).toHaveLength(1);
+    expect(took.data.matches).toHaveLength(0);
   });
 
   it('brings a purchase in once, however often the bank reports it', () => {
     const a = bought('2026-12-05', 6.5, 'CORNER SHOP');
     const once = takePurchases(start, feed(a), today);
     const twice = takePurchases(once.data, feed(a), today);
-    expect(twice).toMatchObject({ added: 0, changed: 0, removed: 0, logged: [] });
+    expect(twice).toMatchObject({ added: 0, changed: 0, removed: 0 });
     expect(twice.data).toBe(once.data);
   });
 
   it('keeps charges as plain entries when no tab counts purchases', () => {
     const plain = withBills(weekly('Snacks', 40, { tabFrom: FRI }), weekly('Other', 10, { matchWords: ['CORNER SHOP'] }));
     const took = takePurchases(plain, feed(bought('2026-12-05', 6.5, 'CORNER SHOP')), today);
-    expect(took).toMatchObject({ added: 1, logged: [] });
+    expect(took).toMatchObject({ added: 1 });
     expect(took.data.matches).toEqual(plain.matches);
   });
 
   it('keeps a purchase from before the tab began or dated after today off the tab', () => {
     const took = takePurchases(start, feed(bought('2026-12-03', 5, 'CORNER SHOP'), bought('2026-12-09', 5, 'CORNER SHOP')), today);
-    expect(took).toMatchObject({ added: 2, logged: [] });
+    expect(took).toMatchObject({ added: 2 });
     expect(tabPeriod(took.data, snacks.id, today)!.spentCents).toBe(0);
   });
 
@@ -133,12 +131,10 @@ describe('purchases from the bank', () => {
     const posted = takePurchases(first.data, feed({ ...p, cents: 2350, pending: false }), today);
     expect(posted).toMatchObject({ added: 0, changed: 1 });
     expect(posted.data.transactions).toHaveLength(1);
-    expect(tabPeriod(posted.data, snacks.id, today)).toMatchObject({ spentCents: 2350 });
-    expect(tabPeriod(posted.data, snacks.id, today)!.charges[0].pending).toBeUndefined();
-    // a purchase that moves into another week moves on the tab too
+    expect(posted.data.transactions[0]).toMatchObject({ id: p.id, amountCents: -2350, batch: BANK_BATCH });
     const later = takePurchases(posted.data, feed({ ...p, cents: 2350, pending: false, date: '2026-12-11' }), '2026-12-12');
-    expect(tabPeriod(later.data, snacks.id, '2026-12-08', '2026-12-12')!.spentCents).toBe(0);
-    expect(tabPeriod(later.data, snacks.id, '2026-12-12')!.spentCents).toBe(2350);
+    expect(later.data.transactions[0].date).toBe('2026-12-11');
+    expect(later.data.matches).toEqual([]);
   });
 
   it('takes out a pending purchase the bank dropped, and never a posted one', () => {
@@ -150,7 +146,7 @@ describe('purchases from the bank', () => {
     const next = takePurchases(first.data, feed(real), today);
     expect(next.removed).toBe(1);
     expect(next.data.transactions.map((t) => t.id)).toEqual([real.id]);
-    expect(next.data.matches.map((m) => m.rowId)).toEqual([real.id]);
+    expect(next.data.matches).toEqual([]);
     // an old pending row outside what the bank was asked for is left alone
     const old = takePurchases(first.data, { since: '2026-12-06', rows: [real] }, today);
     expect(old.removed).toBe(0);
@@ -170,26 +166,26 @@ describe('purchases from the bank', () => {
     const a = bought('2026-12-05', 6.5, 'CORNER SHOP');
     const undone = removeCharge(takePurchases(start, feed(a), today).data, a.id);
     const again = takePurchases(undone, feed(a), today);
-    expect(again.logged).toEqual([]);
+    expect(again.data.matches).toEqual([]);
     expect(tabPeriod(again.data, snacks.id, today)!.spentCents).toBe(0);
   });
 
-  it('takes the place of the same purchase typed in earlier', () => {
+  it('never replaces a previously linked charge by merchant and amount alone', () => {
     const typed = addCharge(start, snacks.id, { date: '2026-12-05', cents: 650, note: 'after work' }, today) as AppData;
     const a = bought('2026-12-06', 6.5, 'CORNER SHOP');
     const took = takePurchases(typed, feed(a), today);
-    expect(took.logged[0]).toMatchObject({ joined: true });
-    expect(took.data.transactions).toHaveLength(1);
-    expect(took.data.transactions[0]).toMatchObject({ id: a.id, note: 'after work' });
+    expect(took.data.matches).toEqual(typed.matches);
+    expect(took.data.transactions).toContainEqual(typed.transactions[0]);
+    expect(took.data.transactions.find((r) => r.id === a.id)).toBeDefined();
     expect(tabPeriod(took.data, snacks.id, today)!.spentCents).toBe(650);
   });
 
-  it('does not move safe to spend when the balance already fell by the purchase', () => {
+  it('only changes safe to spend by the balance change, leaving the budget alone', () => {
     const a = bought('2026-12-07', 15, 'CORNER SHOP');
     const took = takePurchases(start, feed(a), today).data;
     const lower: AppData = { ...took, accounts: [{ ...took.accounts[0], balanceAsOf: '2026-12-08T07:00', balanceCents: took.accounts[0].balanceCents - 1500 }] };
     const before: AppData = { ...start, accounts: [{ ...start.accounts[0], balanceAsOf: '2026-12-08T07:00' }] };
-    expect(safeToSpend(lower, today).cents).toBe(safeToSpend(before, today).cents);
-    expect(forecast(lower, today).at(-1)!.balanceCents).toBe(forecast(before, today).at(-1)!.balanceCents);
+    expect(safeToSpend(lower, today)).toEqual(safeToSpend({ ...before, accounts: lower.accounts }, today));
+    expect(forecast(lower, today).at(-1)!.balanceCents).toBe(forecast(before, today).at(-1)!.balanceCents - 1500);
   });
 });

@@ -3,7 +3,7 @@ import { fmtDay, fmtWeekday, isDate } from '../lib/dates';
 import { fmt } from '../lib/money';
 import {
   addTip, defaultPayday, editTip, paydayChoices, paydayKey, removeTip, SHIFT_BUDGET_HIGH_CENTS, SHIFT_BUDGET_LOW_CENTS, SHIFT_TEXT,
-  SHIFTS_PER_WEEK, tipsLeft, tipsTarget, tipState, tipSummary, tipTabs, WEEK_BUDGET_HIGH_CENTS, WEEK_BUDGET_LOW_CENTS, type TipLevel,
+  SHIFTS_PER_WEEK, tipsLeft, tipsTarget, tipState, tipSummary, tipTabs, undoRelease, WEEK_BUDGET_HIGH_CENTS, WEEK_BUDGET_LOW_CENTS, type TipLevel,
 } from '../lib/tips';
 import type { AppData, TipEntry } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
@@ -143,6 +143,18 @@ export function TipsCard() {
           )}
         </tbody>
       </table>
+      {ctx.data.tipReleases.map((release) => (
+        <div key={release.id} className="row between">
+          <span className="sub grow">
+            Released {fmt(release.cents)} from {ctx.data.obligations.find((ob) => ob.id === release.tabId)?.name ?? 'a budget'} on {fmtDay(release.date)}
+            {release.note ? ' · ' + release.note : ''}
+          </span>
+          <button type="button" className="btn ghost" onClick={() => {
+            ctx.update((d) => undoRelease(d, release.id));
+            ctx.toast('Release undone');
+          }}>Undo</button>
+        </div>
+      ))}
       <ul className="list" data-testid="tip-weeks">
         {weeks.map((w) => (
           <li key={w.start} data-week={w.start} data-cents={w.cents} data-level={w.level}>

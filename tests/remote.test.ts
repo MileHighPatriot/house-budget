@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { randomId, remove, setOccurrenceStatus, setPayDate, upsert } from '../src/lib/actions';
 import { parseBackup } from '../src/lib/backup';
+import { unmatch } from '../src/lib/match';
 import { emptyData } from '../src/lib/empty';
 import {
   conflictCount, enqueueAll, heldConflicts, linkHousehold, resolveConflicts, tableRecords, waitingCount,
@@ -559,4 +560,44 @@ describe('backups still work as a safety net', () => {
       expect(both(b.data())).toEqual(both(a.data()));
     });
   }
+});
+
+describe('duplicate match IDs for a single transaction', () => {
+  test('both phones converge, retire only the older match and keep an unmatch permanent', async () => {
+    const { a, b, remote } = await household();
+    const row = tx(randomId(), -750, 'Market');
+    const target = { type: 'bill' as const, obligationId: bill(a.data(), 'Rent').id, dueDate: row.date };
+    const newer = { id: randomId(), rowId: row.id, target, updatedAt: '2026-12-04T10:00:00.000Z' };
+    const older = { ...newer, id: randomId(), updatedAt: '2026-12-03T10:00:00.000Z' };
+    a.update((d) => upsert(d, 'transactions', row));
+    await a.sync();
+    await remote.upsert('matches', [toRow('matches', newer, remote.householdId)]);
+    await a.sync();
+    // A stale copy arrives later on A, while B receives both in a single pull.
+    await remote.upsert('matches', [toRow('matches', older, remote.householdId)]);
+    await settle(b, a);
+    for (const phone of [a, b]) {
+      expect(phone.data().matches).toEqual([newer]);
+      expect(phone.data().remote.outbox).toEqual([]);
+    }
+    expect(remote.live('matches').map((r) => r.id)).toEqual([newer.id]);
+    expect(remote.live('transactions').map((r) => r.id)).toEqual([row.id]);
+    a.update((d) => unmatch(d, row.id));
+    await settle(a, b);
+    expect(b.data().matches).toEqual([]);
+    expect(remote.live('matches')).toEqual([]);
+  });
+
+  test('an empty incremental pull also repairs duplicates already cached', async () => {
+    const { a, remote } = await household();
+    const rowId = randomId();
+    const target = { type: 'pay' as const, streamId: a.data().streams[0].id, datedDate: '2026-12-04' };
+    const matches = [randomId(), randomId()].sort().map((id) => ({ id, rowId, target, updatedAt: SEED_STAMP }));
+    await remote.upsert('matches', matches.map((m) => toRow('matches', m, remote.householdId)));
+    const cursor = remote.live('matches').at(-1)!.server_updated_at;
+    a.store.applyRemote((d) => ({ ...d, matches: [...matches].reverse(), remote: { ...d.remote, cursors: { ...d.remote.cursors, matches: cursor } } }));
+    await a.sync();
+    expect(a.data().matches).toEqual([matches[1]]);
+    expect(remote.live('matches').map((m) => m.id)).toEqual([matches[1].id]);
+  });
 });

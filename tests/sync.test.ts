@@ -378,3 +378,20 @@ describe('older backups (version 1, no device name) still import', () => {
     expect(a.data().accounts[0].balanceCents).toBe(41235);
   });
 });
+
+test('merging backup files keeps one match per row even if two devices used different IDs', async () => {
+  const { a, b } = await two();
+  const row = tx(randomId(), -875, 'Market');
+  const target = { type: 'bill' as const, obligationId: bill(a.data(), 'Rent').id, dueDate: row.date };
+  const first = { id: randomId(), rowId: row.id, target };
+  const last = { ...first, id: randomId(), target: { ...target, dueDate: '2026-12-01' } };
+  for (const [phone, match] of [[a, first], [b, last]] as const) {
+    phone.store.update((d) => ({ ...d, transactions: [row], matches: [match] }));
+  }
+  a.send(b);
+  b.send(a);
+  for (const phone of [a, b]) {
+    expect(phone.data().matches.map((m) => m.id)).toEqual([last.id]);
+    expect(phone.data().tombstones.some((t) => t.collection === 'matches' && t.id === first.id)).toBe(true);
+  }
+});

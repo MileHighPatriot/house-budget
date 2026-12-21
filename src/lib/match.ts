@@ -70,6 +70,8 @@ function billSuggestions(data: AppData, row: Transaction): Suggestion[] {
   for (const occ of occurrences(data, addDays(row.date, -60), addDays(row.date, 60))) {
     if (occ.status !== 'unpaid' && occ.status !== 'open') continue;
     const ob = occ.obligation;
+    // Never offer a former spending tab, including in bulk confirmation.
+    if (ob.tabFrom) continue;
     const before = ob.matchDaysBefore ?? DAYS_BEFORE;
     const after = ob.matchDaysAfter ?? DAYS_AFTER;
     const gap = diffDays(row.date, occ.dueDate); // positive = after the due date

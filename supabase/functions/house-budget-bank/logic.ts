@@ -174,56 +174,6 @@ export function uniquePurchases(list: Purchase[]): Purchase[] {
   return [...byId.values()].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
 }
 
-// --- which spending tab a purchase belongs to, as the server works it out ---
-
-/** A spending tab as the server reads it from the bills table. */
-export interface TabRule {
-  id: string;
-  categoryId?: string | null;
-  words: string[];
-  /** A day the weekly bill is due: its weeks run from that weekday. */
-  anchor: string;
-  startDate: string;
-  tabFrom: string;
-}
-
-const DAY = 24 * 60 * 60 * 1000;
-const dayMs = (date: string): number => Date.parse(`${date}T00:00:00Z`);
-const dayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-
-/** The start of the bill's own week that holds a date. */
-export const ruleWeekStart = (anchor: string, date: string): string =>
-  dayOf(dayMs(anchor) + Math.floor((dayMs(date) - dayMs(anchor)) / (7 * DAY)) * 7 * DAY);
-
-/** The first week of the tab: the week it was switched on in, and not before the bill starts. */
-export function firstRuleWeek(rule: TabRule): string {
-  const firstDue = dayOf(dayMs(rule.anchor) + Math.ceil((dayMs(rule.startDate) - dayMs(rule.anchor)) / (7 * DAY)) * 7 * DAY);
-  const from = ruleWeekStart(rule.anchor, rule.tabFrom);
-  return from > firstDue ? from : firstDue;
-}
-
-/** The tab whose longest match word is in the description. */
-export function ruleFor(rules: TabRule[], description: string): TabRule | undefined {
-  const text = description.toLowerCase();
-  const hit = (r: TabRule) => Math.max(0, ...r.words.map((w) => w.trim().toLowerCase()).filter((w) => w !== '' && text.includes(w)).map((w) => w.length));
-  return rules.map((r) => ({ r, n: hit(r) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n)[0]?.r;
-}
-
-/** "bill|week start" for a week settled by hand. */
-export const weekKey = (billId: string, weekStart: string): string => `${billId}|${weekStart}`;
-
-/**
- * The tab a purchase counts on: it is money out, a match word is in it, it is not dated after
- * today, its week is on or after the tab's first, and that week was not
- * settled by hand (marked paid, skipped and so on).
- */
-export function tabRuleFor(rules: TabRule[], settled: Set<string>, today: string, p: Purchase): TabRule | undefined {
-  const rule = ruleFor(rules, p.description);
-  if (!rule || p.cents <= 0 || p.date > today) return undefined;
-  const week = ruleWeekStart(rule.anchor, p.date);
-  return week >= firstRuleWeek(rule) && !settled.has(weekKey(rule.id, week)) ? rule : undefined;
-}
-
 // --- webhooks from the bank link service ---
 
 /** The key a webhook was signed with, as the service gives it. */

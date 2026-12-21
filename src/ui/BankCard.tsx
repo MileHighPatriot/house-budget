@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { bankCall, bankLine, openBankSignIn, syncsCharges, type Bank, type BankStatus } from '../lib/bank';
 import { removeSynced, syncedRowsOf, takePurchases } from '../lib/bankPurchases';
 import { fmtDay } from '../lib/dates';
-import { autoLogText } from '../lib/tabCharges';
 import { fmt } from '../lib/money';
 import { fmtInstant } from '../lib/sync';
 import { ChargesSynced } from './ChargesSynced';
@@ -33,14 +32,11 @@ export function BankCard() {
         let moved = false;
         if (next.purchases) {
           const feed = next.purchases;
-          let said = '';
           ctx.update((d) => {
-            const took = takePurchases(d, feed, ctx.today);
-            moved = took.added + took.changed + took.removed + took.replaced + took.logged.length > 0;
-            said = autoLogText(took.logged);
+            const took = takePurchases(d, feed);
+            moved = took.added + took.changed + took.removed + took.replaced > 0;
             return moved ? took.data : d;
           });
-          if (said) ctx.toast(said);
         }
         if (next.wrote || moved) ctx.syncNow();
       }
@@ -155,7 +151,7 @@ export function BankCard() {
       {status.purchases && (
         <details data-testid="bank-purchases" style={{ marginBottom: 10 }}>
           <summary className="sub">
-            Charges and deposits since {fmtDay(status.purchases.since)} ({status.purchases.rows.length}). Use a word from a line as a spending tab’s match word.
+            Charges and deposits since {fmtDay(status.purchases.since)} ({status.purchases.rows.length}).
           </summary>
           {status.purchases.rows.length === 0 && <p className="note">The bank reported none yet. A new connection can take a day.</p>}
           <ul className="list">
@@ -166,7 +162,7 @@ export function BankCard() {
               </li>
             ))}
           </ul>
-          <p className="note">Each one is kept as an entry. A purchase that matches a spending tab also goes on that tab.</p>
+          <p className="note">Each one is kept as an entry.</p>
         </details>
       )}
       <div className="btns">

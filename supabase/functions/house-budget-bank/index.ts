@@ -15,7 +15,7 @@
 // house_budget schema only.
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { isManualKey, MANUAL_KEY, maskDigits, purchaseIdOf, weekKey, type TabRule } from './logic.ts';
+import { isManualKey, MANUAL_KEY, maskDigits, purchaseIdOf } from './logic.ts';
 import { handle, Refused, type Deps, type KeptRow, type Store } from './serve.ts';
 
 function keyFrom(dictionary: string | undefined, legacy: string | undefined): string {
@@ -129,22 +129,6 @@ function store(db: Db): Store {
         .update({ balance_cents: cents, balance_as_of: asOf, updated_at: stamp, updated_by: null })
         .eq('id', id).eq('household_id', householdId)).error);
     },
-    async tabRules(householdId) {
-      const got = await db.from('obligations').select('id, category_id, match_words, schedule_date, start_date, tab_from')
-        .eq('household_id', householdId).is('deleted_at', null).eq('status', 'active').eq('schedule_type', 'weekly')
-        .not('tab_from', 'is', null).not('schedule_date', 'is', null);
-      check(got.error);
-      return (got.data ?? []).map((o: Db): TabRule => ({
-        id: o.id, categoryId: o.category_id, words: o.match_words ?? [], anchor: o.schedule_date, startDate: o.start_date, tabFrom: o.tab_from,
-      }));
-    },
-    async settledWeeks(householdId, billIds) {
-      if (!billIds.length) return [];
-      const got = await db.from('occurrence_overrides').select('obligation_id, due_date')
-        .eq('household_id', householdId).is('deleted_at', null).in('obligation_id', billIds).neq('status', 'unpaid');
-      check(got.error);
-      return (got.data ?? []).map((o: Db) => weekKey(o.obligation_id, o.due_date));
-    },
     async keptRows(householdId, ids, since) {
       const columns = 'id, entry_date, amount_cents, batch, bought_at, dedupe_key, deleted_at, updated_at, description, account_nickname';
       const none = Promise.resolve({ data: [], error: null });
@@ -188,15 +172,6 @@ function store(db: Db): Store {
         ...(row.boughtAt ? { bought_at: row.boughtAt } : {}), updated_at: stamp, updated_by: null,
       }).eq('id', row.rowId).eq('household_id', householdId).is('deleted_at', null).like('dedupe_key', `${MANUAL_KEY}%`)).error);
     },
-    async addRows(householdId, rows, stamp) {
-      const made = rows.map((r) => ({
-        id: r.id, household_id: householdId, entry_date: r.date, amount_cents: r.amountCents, category_id: r.categoryId ?? null, note: r.note,
-        description: r.description, source: r.source, account_nickname: r.accountNickname, dedupe_key: r.dedupeKey, batch: r.batch,
-        bought_at: r.boughtAt ?? null, updated_at: stamp, updated_by: null, deleted_at: null,
-      }));
-      // a phone may have saved the same purchase a moment ago: its row stays
-      check((await db.from('transactions').upsert(made, { onConflict: 'id', ignoreDuplicates: true })).error);
-    },
     async changeRow(householdId, id, patch, stamp) {
       check((await db.from('transactions').update({
         entry_date: patch.date, amount_cents: patch.amountCents, description: patch.description, batch: patch.batch,
@@ -207,11 +182,6 @@ function store(db: Db): Store {
     async removeRow(householdId, id, stamp) {
       check((await db.from('transactions').update({ deleted_at: stamp, updated_at: stamp, updated_by: null })
         .eq('id', id).eq('household_id', householdId).is('deleted_at', null)).error);
-    },
-    async dropMatch(householdId, rowId, stamp, billIds) {
-      if (!billIds.length) return;
-      check((await db.from('matches').update({ deleted_at: stamp, updated_at: stamp, updated_by: null })
-        .eq('row_id', rowId).eq('household_id', householdId).eq('target_type', 'bill').in('target_id', billIds).is('deleted_at', null)).error);
     },
   };
 }

@@ -3,6 +3,7 @@
 // tombstones; settings and the device's own identity are never merged.
 
 import { fmtDay, ZONE } from './dates';
+import { uniqueMatches } from './matchRows';
 import { fmt } from './money';
 import type { AppData, Collection, Settings, Stamped, SyncTable, Tombstone } from './types';
 import { COLLECTIONS, SEED_STAMP } from './types';
@@ -97,6 +98,13 @@ export function stampChanges(prev: AppData, next: AppData, now: string): { data:
   }
   out.tombstones = tombstones;
   return { data: out, changes };
+}
+
+/** Retire duplicate IDs through the same soft-delete path as an explicit unmatch. */
+export function collapseMatches(data: AppData, now: string): AppData {
+  const matches = uniqueMatches(data.matches);
+  if (matches === data.matches) return data;
+  return stampChanges(data, { ...data, matches }, now).data;
 }
 
 /** The forecast settings the household shares. The backup reminder is each device's own. */
@@ -274,13 +282,13 @@ export function merge(local: AppData, file: IncomingFile, now: string): MergeRes
     ...local.sync,
     peers: { ...local.sync.peers, [file.deviceId]: { name: file.deviceName, at: now, fileAt: file.exportedAt } },
   };
-  return { data: out, counts, conflicts };
+  return { data: collapseMatches(out, now), counts, conflicts };
 }
 
 /** Replace: this device becomes a copy of the file. Its own identity and sync log stay. */
 export function replaceWith(local: AppData, file: IncomingFile, now: string): AppData {
   return {
-    ...file.data,
+    ...collapseMatches(file.data, now),
     settings: { ...file.data.settings, reminder: local.settings.reminder },
     device: local.device,
     remote: local.remote,

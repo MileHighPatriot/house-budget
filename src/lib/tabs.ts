@@ -1,7 +1,5 @@
-// Running tabs: a weekly bill that is spent a little at a time. Each charge is
-// an ordinary entry (typed in, or a bank row) linked to its week, the same way
-// a part payment is. tabWeeks() is the only place the tab math lives: the Due
-// line, the forecast, the month totals and the Home alert all read it.
+// Legacy weekly budgets can still have confirmed charges and explicitly
+// allocated tips. Neither leftover budget nor overspending changes another week.
 
 import { addDays, diffDays, fmtDay, nowLocal } from './dates';
 import { fmt } from './money';
@@ -32,22 +30,18 @@ export interface TabWeek {
   /** The week runs from the bill's due day through the six days after it. */
   start: ISODate;
   end: ISODate;
-  /** The week's own amount, before anything carried. */
+  /** The week's own amount, before any assigned tips. */
   baseCents: number;
-  /** Carried from the week before: above zero is left over, below zero is an overspend still to pay down. */
-  carriedInCents: number;
-  /** What there is to spend this week: the amount plus what was carried, never below zero. */
+  /** What there is to spend this week: the amount plus assigned tips, never below zero. */
   allowanceCents: number;
   spentCents: number;
   leftCents: number;
   overCents: number;
-  /** What goes on to next week. Always zero when leftover goes back. */
-  carriedOutCents: number;
   /** The week's last day has passed: nothing more is expected to come out for it. */
   ended: boolean;
   charges: TabCharge[];
   // --- tips put into this tab. All zero when there are none. ---
-  /** The week's own money to spend: its amount plus what was carried, never below zero. No tips in it. */
+  /** The week's own money to spend: its entered amount, never below zero. No tips in it. */
   baseAllowanceCents: number;
   /** What is left of that. Charges use this up before any tips. */
   baseLeftCents: number;
@@ -149,19 +143,13 @@ export function tabTips(data: AppData, ob: Obligation, matched: Links = links(da
 /**
  * Every tab week of one bill, from its first tab week through the week
  * holding upTo, by week start. A week settled by hand (paid, skipped, paid
- * elsewhere, open) is not a tab week: it is left out and what was carried
- * passes over it.
- *
- * Leftover goes back: nothing is carried. Leftover rolls over: once a week
- * has ended, what is left is added to the next week; going over is taken off
- * the next week as soon as it happens. An overspend bigger than a week's
- * amount keeps coming off the weeks after it until it is paid down.
+ * elsewhere, open) is left out. Each week starts with its entered amount.
  *
  * Tips put into the tab add to the week they arrived in, on top of the
  * week's own money, less anything released. Charges use the week's own money
  * first and tips after that; going past both is an overspend, as before.
- * Unspent tips roll on with the rest when leftover rolls over, and go back to
- * the account with the rest when it does not. Tips that arrived before the
+ * Only explicitly allocated tips retain their existing rollover setting.
+ * Tips that arrived before the
  * first tab week, or in a week settled by hand, wait for the next tab week.
  * Tips that have not arrived are in no number here except tipsExpectedCents.
  */
@@ -179,7 +167,6 @@ export function tabWeeks(
   let tipCarry = 0;
   const stored = new Map(data.occurrenceOverrides.filter((o) => o.obligationId === ob.id).map((o) => [o.dueDate, o]));
   const account = data.accounts[0];
-  let carry = 0;
   for (let start = firstTabWeek(ob); start <= upTo; start = addDays(start, 7)) {
     const o = stored.get(start);
     if (o && o.status !== 'unpaid') continue;
@@ -195,7 +182,7 @@ export function tabWeeks(
     const tipsLandedCents = tips.reduce((s, t) => s + t.entry.cents, 0);
     const tipsReleasedCents = Math.min(tipCarry + tipsLandedCents, releases.reduce((s, r) => s + r.cents, 0));
     const tipPool = tipCarry + tipsLandedCents - tipsReleasedCents;
-    const baseAllowanceCents = Math.max(0, baseCents + carry);
+    const baseAllowanceCents = Math.max(0, baseCents);
     const allowanceCents = baseAllowanceCents + tipPool;
     const spentCents = link?.cents ?? 0;
     // the week's own money goes first, then tips
@@ -204,14 +191,11 @@ export function tabWeeks(
     const baseLeftCents = Math.max(0, baseAllowanceCents - spentCents);
     const leftCents = baseLeftCents + tipsLeftCents;
     const overCents = Math.max(0, spentCents - allowanceCents);
-    // what the week's own money is up or down by, with all of an earlier overspend still in it
-    const netCents = baseCents + carry - (spentCents - tipsSpentCents);
-    const carriedOutCents = !ob.tabRollover ? 0 : ended || netCents < 0 ? netCents : 0;
     const tipsCarriedOutCents = ob.tabRollover && ended ? tipsLeftCents : 0;
     const current = today >= start && today <= end;
     out.set(start, {
-      obligationId: ob.id, start, end, baseCents, carriedInCents: carry, allowanceCents, spentCents, leftCents, overCents,
-      carriedOutCents, ended,
+      obligationId: ob.id, start, end, baseCents, allowanceCents, spentCents, leftCents, overCents,
+      ended,
       charges: (link?.rows ?? []).map((row) => toCharge(row, account)).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)),
       baseAllowanceCents, baseLeftCents, tipsCarriedInCents: tipCarry, tipsLandedCents, tipsReleasedCents, tipsSpentCents, tipsLeftCents,
       tipsCarriedOutCents,
@@ -219,7 +203,6 @@ export function tabWeeks(
       tips: current ? [...tips, ...expectedTips] : tips,
       releases,
     });
-    carry = carriedOutCents;
     tipCarry = tipsCarriedOutCents;
   }
   return out;
@@ -242,14 +225,6 @@ export function tabLine(tab: TabWeek): string {
   const spent = `${fmt(tab.spentCents)} of ${fmt(tab.allowanceCents)} spent`;
   if (tab.overCents > 0) return `${spent}, ${fmt(tab.overCents)} over`;
   return tab.ended ? `${spent}, week ended` : `${spent}, ${fmt(tab.leftCents)} left`;
-}
-
-/** "$57.50 + $12.00 carried" when something was carried in, else nothing. */
-export function carriedLine(tab: TabWeek): string {
-  if (tab.carriedInCents === 0) return '';
-  return tab.carriedInCents > 0
-    ? `${fmt(tab.baseCents)} + ${fmt(tab.carriedInCents)} carried`
-    : `${fmt(tab.baseCents)} less ${fmt(-tab.carriedInCents)} over from before`;
 }
 
 /**
@@ -299,8 +274,8 @@ export function pendingCharges(data: AppData, today: ISODate): { obligationId: s
 }
 
 /**
- * The tab period a date falls in: start and end, allowance, carried in,
- * spent, left, over, carried out, the charges (each one's id is its
+ * The tab period a date falls in: start and end, allowance,
+ * spent, left, over, the charges (each one's id is its
  * transaction), and the tips: base allowance, base left, tips landed,
  * expected, released, left, carried in and out. The same thing as tabWeekOn,
  * under the name the screens use. Every screen's tab numbers come from here.

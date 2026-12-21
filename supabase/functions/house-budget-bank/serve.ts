@@ -12,8 +12,8 @@
 
 import {
   ASK_BANK_GAP_MS, balanceCents, denverWall, dueForRefresh, isPurchaseWebhook, maskDigits, mayAskBank, planBankRows, pullLogLine, PURCHASE_DAYS, readPurchase, shouldWrite,
-  tabRuleFor, totalCents, uniquePurchases, verifyWebhook,
-  type BankAdopt, type BankRecord, type ManualRow, type PullTally, type Purchase, type ReportedAccount, type ReportedPurchase, type StoredBankRow, type TabRule, type WebhookKey,
+  totalCents, uniquePurchases, verifyWebhook,
+  type BankAdopt, type ManualRow, type PullTally, type Purchase, type ReportedAccount, type ReportedPurchase, type StoredBankRow, type WebhookKey,
 } from './logic.ts';
 
 export interface ItemRow { id: string; access_token: string; needs_sign_in: boolean; bank_name?: string; created_at?: string }
@@ -58,10 +58,6 @@ export interface Store {
   /** The app's accounts that are not deleted. */
   appAccountIds(householdId: string): Promise<string[]>;
   saveBalance(householdId: string, id: string, cents: number, asOf: string, stamp: string): Promise<void>;
-  /** Bills that are spending tabs: tab_from set, active, not deleted. */
-  tabRules(householdId: string): Promise<TabRule[]>;
-  /** "bill|week" for each week of those bills that was settled by hand. */
-  settledWeeks(householdId: string, billIds: string[]): Promise<string[]>;
   /**
    * Kept purchases with these ids (deleted ones too), and every pending one since a day.
    * A hand-entered entry the bank later reported is found by its key: "id" is then the purchase's and "rowId" the entry's.
@@ -71,11 +67,8 @@ export interface Store {
   manualRows(householdId: string): Promise<ManualRow[]>;
   /** Gives a hand-entered entry the bank's day, text and marks. Its id, amount, category and match stay. */
   adoptRow(householdId: string, row: BankAdopt, stamp: string): Promise<void>;
-  addRows(householdId: string, rows: BankRecord[], stamp: string): Promise<void>;
   changeRow(householdId: string, id: string, patch: { date: string; amountCents: number; description: string; batch: string; boughtAt?: string; dedupeKey?: string }, stamp: string): Promise<void>;
   removeRow(householdId: string, id: string, stamp: string): Promise<void>;
-  /** Takes a purchase off its tab week, so the app places it again. A match to anything but these bills stays. */
-  dropMatch(householdId: string, rowId: string, stamp: string, billIds: string[]): Promise<void>;
 }
 
 export interface Deps {
@@ -271,23 +264,17 @@ async function purchases(deps: Deps, householdId: string): Promise<{ since: stri
 }
 
 /**
- * Keeps the purchases that belong to a spending tab, as entries. The app does
- * the same with the same list (planBankRows), so whichever gets there first,
- * the other finds nothing left to do.
+ * Reconcile existing entries, including manual entries and pending holds.
+ * Only the app imports new rows, after checking CSV overlap and category rules.
  */
 export async function keepPurchases(
   deps: Deps, householdId: string, feed: { since: string; rows: Purchase[] },
 ): Promise<{ added: number; changed: number; removed: number; replaced: number }> {
-  const tabs = await deps.store.tabRules(householdId);
-  const tabIds = tabs.map((r) => r.id);
-  const rules = tabs.filter((r) => r.words.some((w) => w.trim() !== ''));
-  const [settled, kept, manual] = await Promise.all([
-    deps.store.settledWeeks(householdId, rules.map((r) => r.id)).then((list) => new Set(list)),
+  const [kept, manual] = await Promise.all([
     deps.store.keptRows(householdId, feed.rows.map((p) => p.id), feed.since),
     deps.store.manualRows(householdId),
   ]);
-  const today = denverWall(deps.now()).slice(0, 10);
-  const plan = planBankRows(feed, kept, (p) => tabRuleFor(rules, settled, today, p), manual);
+  const plan = planBankRows(feed, kept, () => undefined, manual);
   const now = deps.now().getTime();
   // never older than the stored edit, or the database would keep the stored one
   const stampFor = (id: string) => new Date(Math.max(now, Date.parse(kept.find((r) => (r.rowId ?? r.id) === id)?.updatedAt ?? '') + 1 || now)).toISOString();
@@ -295,15 +282,12 @@ export async function keepPurchases(
   // the bank's own entry for a purchase a hand-entered entry now holds goes first, so the purchase is never kept twice
   for (const id of plan.merge) await deps.store.removeRow(householdId, id, stampFor(id));
   for (const row of plan.adopt) await deps.store.adoptRow(householdId, row, new Date(now).toISOString());
-  if (plan.add.length) await deps.store.addRows(householdId, plan.add, new Date(now).toISOString());
   for (const change of plan.change) {
-    const { id, moved, ...patch } = change;
+    const { id, ...patch } = change;
     await deps.store.changeRow(householdId, id, patch, stampFor(id));
-    if (moved) await deps.store.dropMatch(householdId, id, new Date(now).toISOString(), tabIds);
   }
   for (const id of plan.remove) {
     await deps.store.removeRow(householdId, id, stampFor(id));
-    await deps.store.dropMatch(householdId, id, new Date(now).toISOString(), tabIds);
   }
   return { added: plan.add.length, changed: plan.change.length, removed: plan.remove.length, replaced: plan.adopt.length };
 }
@@ -345,7 +329,7 @@ async function readCapped(req: Request, cap: number): Promise<string | null> {
   return new TextDecoder().decode(all);
 }
 
-/** The bank link service says a bank's purchases changed: read them, keep the tab ones, and refresh the balance. */
+/** The bank link service says a bank's purchases changed: reconcile entries and refresh the balance. */
 async function purchasesChanged(deps: Deps, linkItem: string): Promise<void> {
   try {
     const householdId = await deps.store.householdOfItem(linkItem);

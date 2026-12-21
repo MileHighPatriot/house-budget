@@ -7,14 +7,14 @@ import { bankCheckedAt, forgetBankChecked, noteBankChecked, watchBankChecked } f
 import { addDays } from '../src/lib/dates';
 import { estimateWeeks, fillFromDue } from '../src/lib/estimate';
 import { forecast, monthSummary } from '../src/lib/forecast';
-import { confirmMatch } from '../src/lib/match';
+import { confirmMatch, confirmStrong, suggest } from '../src/lib/match';
 import { ROW_LEVEL, rereadAfterUpgrade } from '../src/lib/remote/engine';
 import { fromRow, toRow, type Row } from '../src/lib/remote/rows';
 import { safeToSpend } from '../src/lib/safeToSpend';
 import { occurrences, flagsFor } from '../src/lib/schedule';
 import { monthSpending, spendTotal } from '../src/lib/spending';
-import { addCharge, autoLog, editCharge, removeCharge } from '../src/lib/tabCharges';
-import { carriedLine, freshLine, pendingCharges, tabLine, tabPeriod, tabsNow, tabsOver, tabWeek, tabWeekStart } from '../src/lib/tabs';
+import { addCharge, editCharge, removeCharge } from '../src/lib/tabCharges';
+import { freshLine, pendingCharges, tabLine, tabPeriod, tabsNow, tabsOver, tabWeek, tabWeekStart } from '../src/lib/tabs';
 import type { AppData, Obligation, Transaction } from '../src/lib/types';
 import { cents, seed } from './helpers';
 
@@ -80,11 +80,11 @@ describe('a running tab week', () => {
     expect(tabLine(after.tab!)).toBe('$15.00 of $40.00 spent, week ended');
   });
 
-  it('starts with the week it is switched on in: earlier weeks stay as they were', () => {
+  it('uses ordinary rows before and after the legacy start date', () => {
     const late = weekly('Snacks', 40, { tabFrom: '2026-12-13' });
     const d = withBills(late);
     const list = occurrences(d, FRI, THIRD, '2026-12-14').filter((o) => o.obligationId === late.id);
-    expect(list.map((o) => [o.dueDate, !!o.tab])).toEqual([[FRI, false], [NEXT, true], [THIRD, true]]);
+    expect(list.map((o) => [o.dueDate, !!o.tab])).toEqual([[FRI, false], [NEXT, false], [THIRD, false]]);
     expect(typeof addCharge(d, late.id, { date: '2026-12-06', cents: 500, note: '' }, '2026-12-14')).toBe('string');
   });
 
@@ -106,79 +106,34 @@ describe('a running tab week', () => {
   });
 });
 
-describe('leftover', () => {
-  it('goes back by default: nothing is carried into the next week', () => {
-    const snacks = weekly('Snacks', 40, { tabFrom: FRI });
-    const d = charge(withBills(snacks), snacks, '2026-12-05', 15, '2026-12-12');
-    expect(tabWeek(d, snacks.id, FRI, '2026-12-12')).toMatchObject({ ended: true, leftCents: 2500, carriedOutCents: 0 });
-    expect(tabWeek(d, snacks.id, NEXT, '2026-12-12')).toMatchObject({ carriedInCents: 0, allowanceCents: 4000 });
-  });
-
-  it('rolls over once the week has ended, and shows what was carried', () => {
-    const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true });
-    const d = charge(withBills(coffee), coffee, '2026-12-06', 18, '2026-12-12');
-    // while the week is open the leftover is still this week's to spend
-    expect(tabWeek(d, coffee.id, NEXT, '2026-12-09')).toMatchObject({ carriedInCents: 0, allowanceCents: 3000 });
-    const next = tabWeek(d, coffee.id, NEXT, '2026-12-12')!;
-    expect(next).toMatchObject({ carriedInCents: 1200, allowanceCents: 4200, leftCents: 4200 });
-    expect(carriedLine(next)).toBe('$30.00 + $12.00 carried');
-    const occ = occurrences(d, NEXT, NEXT, '2026-12-12').find((o) => o.obligationId === coffee.id)!;
-    expect(occ.amountCents).toBe(4200);
-  });
-
-  it('takes an overspend off next week straight away, and keeps what is still owed', () => {
-    const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true });
-    let d = charge(withBills(coffee), coffee, '2026-12-06', 38, '2026-12-08');
-    expect(tabWeek(d, coffee.id, NEXT, '2026-12-08')).toMatchObject({ carriedInCents: -800, allowanceCents: 2200 });
-    expect(carriedLine(tabWeek(d, coffee.id, NEXT, '2026-12-08')!)).toBe('$30.00 less $8.00 over from before');
-    // the two weeks together stay on budget in the forecast
-    const total = outsFor(d, '2026-12-08', coffee.id, FRI, '2026-12-17').reduce((s, o) => s + o.cents, 0);
-    expect(total).toBe(6000);
-    d = charge(d, coffee, '2026-12-07', 40, '2026-12-08');
-    const next = tabWeek(d, coffee.id, NEXT, '2026-12-08')!;
-    expect(next).toMatchObject({ carriedInCents: -4800, allowanceCents: 0, leftCents: 0 });
-    // what went past zero comes off the week after too: 78 spent against 30 a week
-    expect(tabWeek(d, coffee.id, THIRD, '2026-12-08')).toMatchObject({ carriedInCents: -1800, allowanceCents: 1200 });
-    expect(tabWeek(d, coffee.id, addDays(THIRD, 7), '2026-12-08')).toMatchObject({ carriedInCents: 0, allowanceCents: 3000 });
-  });
-
-  it('carries an overspend bigger than a week in full, over two and three weeks', () => {
-    const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true });
-    const d = charge(withBills(coffee), coffee, '2026-12-06', 100, '2026-12-08');
-    const at = (start: string, today: string) => tabWeek(d, coffee.id, start, today)!;
-    for (const today of ['2026-12-08', '2027-01-20']) {
-      expect(at(FRI, today)).toMatchObject({ overCents: 7000, carriedOutCents: -7000 });
-      expect(at(NEXT, today)).toMatchObject({ carriedInCents: -7000, allowanceCents: 0, leftCents: 0, overCents: 0, carriedOutCents: -4000 });
-      expect(at(THIRD, today)).toMatchObject({ carriedInCents: -4000, allowanceCents: 0, carriedOutCents: -1000 });
-      expect(at(addDays(THIRD, 7), today)).toMatchObject({ carriedInCents: -1000, allowanceCents: 2000 });
-    }
-    // a later purchase in a week with nothing to spend is all over, and is carried on top
-    const more = charge(d, coffee, '2026-12-12', 5, '2026-12-12');
-    expect(tabWeek(more, coffee.id, NEXT, '2026-12-12')).toMatchObject({ allowanceCents: 0, overCents: 500, carriedOutCents: -4500 });
-    // five weeks of the bill still come to five weeks of its amount: the overspend is paid down, not lost
-    const total = outsFor(d, '2026-12-08', coffee.id, FRI, '2027-01-07').reduce((s, o) => s + o.cents, 0);
-    expect(total).toBe(5 * 3000);
-    // with leftover going back, nothing is carried at all
-    const back = weekly('Tea', 30, { tabFrom: FRI });
-    const b = charge(withBills(back), back, '2026-12-06', 100, '2026-12-08');
-    expect(tabWeek(b, back.id, NEXT, '2026-12-08')).toMatchObject({ carriedInCents: 0, allowanceCents: 3000 });
-  });
-
-  it('keeps a carried amount when the next week has no allowance of its own', () => {
-    const coffee = weekly('Coffee', 30, {
-      tabFrom: FRI, tabRollover: true, amountChanges: [{ from: NEXT, amountCents: 0, amountStatus: 'confirmed' }],
+describe('manual amounts on a former rollover budget', () => {
+  const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true });
+  for (const spent of [0, 18, 38, 100]) {
+    it('keeps the entered amount after spending $' + spent + ' last week', () => {
+      const start = withBills(coffee);
+      const data = spent ? charge(start, coffee, FRI, spent, NEXT) : start;
+      const next = occurrences(data, NEXT, NEXT, NEXT).find((o) => o.obligationId === coffee.id)!;
+      expect(next.tab).toBeUndefined();
+      expect(next).toMatchObject({ amountCents: 3000, remainingCents: 3000, status: 'unpaid' });
+      expect(tabWeek(data, coffee.id, NEXT, NEXT)?.allowanceCents).toBe(3000);
     });
-    const d = charge(withBills(coffee), coffee, '2026-12-06', 18, '2026-12-20');
-    expect(tabWeek(d, coffee.id, NEXT, '2026-12-20')).toMatchObject({ baseCents: 0, carriedInCents: 1200, allowanceCents: 1200, ended: true, carriedOutCents: 1200 });
-    // unspent, it keeps rolling until it is spent
-    expect(tabWeek(d, coffee.id, THIRD, '2026-12-20')).toMatchObject({ baseCents: 0, carriedInCents: 1200, allowanceCents: 1200, leftCents: 1200 });
+  }
+
+  it('does not reopen expired budgets as debts after a balance refresh', () => {
+    const data = withBills({ ...coffee, kind: 'bill' });
+    const today = addDays(NEXT, 2);
+    data.accounts[0].balanceAsOf = today + 'T09:00';
+    const [closed, current] = occurrences(data, FRI, NEXT, today).filter((o) => o.obligationId === coffee.id);
+    expect(closed.payments).toEqual([]);
+    expect(current.tab).toBeUndefined();
+    expect(current).toMatchObject({ status: 'unpaid', amountCents: 3000, remainingCents: 3000 });
   });
 
-  it('passes what was carried over a week that was skipped by hand', () => {
-    const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true });
-    let d = charge(withBills(coffee), coffee, '2026-12-06', 18, '2026-12-20');
-    d = setOccurrenceStatus(d, coffee.id, NEXT, 'skipped');
-    expect(tabWeek(d, coffee.id, THIRD, '2026-12-20')).toMatchObject({ carriedInCents: 1200, allowanceCents: 4200 });
+  it('respects a zero amount and a skipped week without rolling money forward', () => {
+    const data = withBills({ ...coffee, amountChanges: [{ from: NEXT, amountCents: 0, amountStatus: 'confirmed' }] });
+    const skipped = setOccurrenceStatus(data, coffee.id, NEXT, 'skipped');
+    const weeks = occurrences(skipped, NEXT, THIRD, THIRD).filter((o) => o.obligationId === coffee.id);
+    expect(weeks.map((o) => [o.status, o.amountCents])).toEqual([['skipped', 0], ['unpaid', 0]]);
   });
 });
 
@@ -304,7 +259,7 @@ describe('every screen agrees, to the cent', () => {
     expect(line(snacks.id, FRI)).toBe('$25.00 of $40.00 spent, week ended');
     expect(line(snacks.id, NEXT)).toBe('$47.00 of $40.00 spent, $7.00 over');
     expect(line(coffee.id, FRI)).toBe('$20.00 of $30.00 spent, week ended');
-    expect(line(coffee.id, NEXT)).toBe('$12.00 of $40.00 spent, $28.00 left');
+    expect(line(coffee.id, NEXT)).toBe('$12.00 of $30.00 spent, $18.00 left');
     expect(tabsOver(d, today).map((t) => [t.name, t.overCents])).toEqual([['Snacks', 700]]);
   });
 
@@ -314,13 +269,13 @@ describe('every screen agrees, to the cent', () => {
     const c = tabWeek(d, coffee.id, NEXT, today)!;
     expect(week(snacks.id)).toBe(4700);
     expect(week(snacks.id)).toBe(s.spentCents + s.leftCents);
-    expect(week(coffee.id)).toBe(4000);
+    expect(week(coffee.id)).toBe(3000);
     expect(week(coffee.id)).toBe(c.spentCents + c.leftCents);
   });
 
   it('the month totals, the charts and safe to spend', () => {
-    // December: Snacks 25 + 47 + 40 + 40, Coffee 20 + 40 + 30 + 30
-    const expected = cents(152) + cents(120);
+    // December: Snacks 25 + 47 + 40 + 40, Coffee 20 + 30 + 30 + 30
+    const expected = cents(152) + cents(110);
     const month = '2026-12';
     expect(monthSummary(d, month, today).outCents - monthSummary(base, month, today).outCents).toBe(expected);
     expect(spendTotal(monthSpending(d, month, today)) - spendTotal(monthSpending(base, month, today))).toBe(expected);
@@ -381,85 +336,28 @@ describe('logging charges by hand', () => {
   });
 });
 
-describe('auto-log from bank rows', () => {
-  const today = '2026-12-13';
+describe('manual weekly budgets', () => {
   const snacks = weekly('Snacks', 40, { tabFrom: FRI, matchWords: ['corner shop'] });
-  const coffee = weekly('Coffee', 30, { tabFrom: FRI, tabRollover: true, matchWords: ['BEAN HUT', 'bean cart'] });
-  const start = withBills(snacks, coffee);
-  const add = (data: AppData, ...rows: Transaction[]): AppData => ({ ...data, transactions: [...data.transactions, ...rows] });
+  const start = withBills(snacks);
 
-  it('logs purchases on the tab whose keyword is in the description', () => {
-    const a = bankRow('2026-12-05', 6.5, 'CORNER SHOP #XXXX DENVER');
-    const b = bankRow('2026-12-12', 4.25, 'sq *bean hut');
-    const { data, logged } = autoLog(add(start, a, b), today);
-    expect(logged.map((l) => [l.name, l.weekStart, l.cents, l.joined])).toEqual([['Snacks', FRI, 650, false], ['Coffee', NEXT, 425, false]]);
-    expect(tabWeek(data, snacks.id, FRI, today)!.charges).toMatchObject([{ id: a.id, cents: 650, fromBank: true }]);
-    expect(tabWeek(data, coffee.id, NEXT, today)!.charges).toMatchObject([{ id: b.id, cents: 425, fromBank: true }]);
+  it('excludes even an exact amount and merchant from suggestions and bulk matching', () => {
+    const row = bankRow(FRI, 40, 'CORNER SHOP');
+    const data = upsert(start, 'transactions', row);
+    expect(suggest(data, row).some((s) => s.target.type === 'bill' && s.target.obligationId === snacks.id)).toBe(false);
+    expect(confirmStrong(data).matches).toEqual([]);
   });
 
-  it('leaves a row with no keyword alone', () => {
-    const { data, logged } = autoLog(add(start, bankRow('2026-12-05', 6.5, 'HARDWARE BARN')), today);
-    expect(logged).toEqual([]);
-    expect(data.matches).toEqual([]);
-  });
-
-  it('joins a typed charge for the same amount within three days, so it is not counted twice', () => {
-    let d = charge(start, snacks, '2026-12-10', 6.5, today, 'after work');
-    const row = bankRow('2026-12-12', 6.5, 'CORNER SHOP');
-    const { data, logged } = autoLog(add(d, row), today);
-    expect(logged).toMatchObject([{ joined: true, weekStart: FRI }]);
-    // the bank row took the typed charge's place, in the week it was typed in, with its note
-    expect(data.transactions.map((t) => t.id)).toEqual([row.id]);
-    expect(data.transactions[0].note).toBe('after work');
-    expect(tabWeek(data, snacks.id, FRI, today)!.spentCents).toBe(650);
-    expect(tabWeek(data, snacks.id, NEXT, today)!.spentCents).toBe(0);
-    // a different amount, or more than three days apart, is its own purchase
-    d = charge(start, snacks, '2026-12-05', 6.5, today);
-    expect(autoLog(add(d, bankRow('2026-12-12', 6.5, 'CORNER SHOP')), today).logged).toMatchObject([{ joined: false }]);
-    expect(autoLog(add(d, bankRow('2026-12-06', 7, 'CORNER SHOP')), today).logged).toMatchObject([{ joined: false }]);
-  });
-
-  it('does not count a loan or a subscription when the words are specific to the purchase', () => {
-    const power = weekly('Car power', 25, { tabFrom: FRI, matchWords: ['VOLT FASTCHARGE'] });
-    const d = withBills(power);
-    const loan = bankRow('2026-12-05', 310, 'VOLT MOTORS AUTO LOAN PMT');
-    const plan = bankRow('2026-12-06', 9.99, 'VOLT CONNECT SUBSCRIPTION');
-    const fill = bankRow('2026-12-07', 11.4, 'VOLT FASTCHARGE STATION');
-    const { data, logged } = autoLog(add(d, loan, plan, fill), today);
-    expect(logged.map((l) => l.rowId)).toEqual([fill.id]);
-    expect(tabWeek(data, power.id, FRI, today)!.spentCents).toBe(1140);
-    // the brand word alone would have caught all three
-    const loose = withBills({ ...power, matchWords: ['VOLT'] });
-    expect(autoLog(add(loose, loan, plan, fill), today).logged).toHaveLength(3);
-  });
-
-  it('never logs the same row twice', () => {
-    const row = bankRow('2026-12-05', 6.5, 'CORNER SHOP');
-    const once = autoLog(add(start, row), today);
-    const twice = autoLog(once.data, today);
-    expect(twice.logged).toEqual([]);
-    expect(twice.data.matches).toHaveLength(1);
-    expect(tabWeek(twice.data, snacks.id, FRI, today)!.spentCents).toBe(650);
-  });
-
-  it('skips a row dated outside any tab week', () => {
-    const before = bankRow('2026-12-01', 6.5, 'CORNER SHOP');
-    const future = bankRow('2026-12-20', 6.5, 'CORNER SHOP');
-    expect(autoLog(add(start, before, future), today).logged).toEqual([]);
-  });
-
-  it('skips a row already matched to another bill, money in, and a row that was undone', () => {
-    const taken = bankRow('2026-12-05', 6.5, 'CORNER SHOP');
-    const rent = start.obligations.find((o) => o.name.startsWith('Rent'))!;
-    const matched = confirmMatch(add(start, taken), taken.id, { type: 'bill', obligationId: rent.id, dueDate: '2026-12-01' });
-    expect(autoLog(matched, today).logged).toEqual([]);
-    const refund: Transaction = { ...bankRow('2026-12-05', 6.5, 'CORNER SHOP REFUND'), amountCents: 650 };
-    expect(autoLog(add(start, refund), today).logged).toEqual([]);
-    const row = bankRow('2026-12-05', 6.5, 'CORNER SHOP');
-    const undone = removeCharge(autoLog(add(start, row), today).data, row.id);
-    expect(undone.transactions).toHaveLength(1);
-    expect(undone.matches).toEqual([]);
-    expect(autoLog(undone, today).logged).toEqual([]);
+  it('counts each existing transaction once before sync, even with duplicate IDs and equal amounts', () => {
+    const a = bankRow(FRI, 6.5, 'CORNER SHOP');
+    const b = bankRow(FRI, 6.5, 'CORNER SHOP');
+    const target = { type: 'bill' as const, obligationId: snacks.id, dueDate: FRI };
+    const data = { ...start, transactions: [a, b], matches: [a, a, b].map((r) => ({ id: randomId(), rowId: r.id, target })) };
+    const occ = occurrences(data, FRI, FRI, FRI).find((o) => o.obligationId === snacks.id)!;
+    expect(occ).toMatchObject({ matchedCents: 1300, remainingCents: 2700, matchedRowIds: [a.id, b.id] });
+    expect(tabWeek(data, snacks.id, FRI, FRI)).toMatchObject({ spentCents: 1300, leftCents: 2700 });
+    const single = { ...data, matches: data.matches.slice(1) };
+    expect(monthSpending(data, '2026-12', FRI)).toEqual(monthSpending(single, '2026-12', FRI));
+    expect(forecast(data, FRI)).toEqual(forecast(single, FRI));
   });
 });
 

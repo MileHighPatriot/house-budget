@@ -2,7 +2,6 @@ import { bulkSetCategory, openEntriesWith, type BulkUndo } from '../lib/bulk';
 import { categorizePlan, categorizeUncategorized, isUncategorized, needsCategory, ruleTextFor, uncategorizedWith } from '../lib/categorize';
 import { addRule } from '../lib/csv';
 import { fmtDay } from '../lib/dates';
-import { autoLogText } from '../lib/tabCharges';
 import type { Transaction } from '../lib/types';
 import { useApp, type Ctx } from './ctx';
 import { str, type FormSpec } from './Form';
@@ -72,7 +71,7 @@ export function NeedsCategoryLink({ onOpen }: { onOpen?: () => void }) {
   );
 }
 
-/** "Categorize uncategorized": says how many rows it would set, then sets them and runs the tab matcher. */
+/** "Categorize uncategorized": says how many rows it would set, then sets them without logging purchases. */
 export function CategorizeButton({ onDone }: { onDone?: (undo: BulkUndo, label: string) => void }) {
   const ctx = useApp();
   const waiting = needsCategory(ctx.data).length;
@@ -93,10 +92,10 @@ export function CategorizeButton({ onDone }: { onDone?: (undo: BulkUndo, label: 
       `${waiting} ${waiting === 1 ? 'row has' : 'rows have'} no category. ${byRule} would be set by a rule and ${plan.length - byRule} by what the same place got before. ${waiting - plan.length} would stay Uncategorized. Rows that already have a category are not touched. You can undo it.`,
       `Set ${rowsWord(plan.length)}`,
       () => {
-        const done = categorizeUncategorized(ctx.data, ctx.today);
-        ctx.update((d) => categorizeUncategorized(d, ctx.today).data);
+        const done = categorizeUncategorized(ctx.data);
+        ctx.update((d) => categorizeUncategorized(d).data);
         onDone?.(done.undo, `category set on ${rowsWord(done.changed)}`);
-        ctx.toast([`${rowsWord(done.changed)} set.`, autoLogText(done.logged)].filter(Boolean).join(' '));
+        ctx.toast(`${rowsWord(done.changed)} set.`);
       },
     ));
   };

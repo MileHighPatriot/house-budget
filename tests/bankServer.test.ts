@@ -4,18 +4,16 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { randomId, setOccurrenceStatus, upsert } from '../src/lib/actions';
 import { takePurchases } from '../src/lib/bankPurchases';
-import { toRow } from '../src/lib/remote/rows';
 import type { AppData, Obligation } from '../src/lib/types';
 import {
-  BANK_BATCH, PENDING_BATCH, firstRuleWeek, mayAskBank, ruleWeekStart, verifyWebhook, weekKey,
-  type BankRecord, type TabRule, type WebhookKey,
+  BANK_BATCH, PENDING_BATCH, mayAskBank, purchaseRecord, toPurchase, verifyWebhook,
+  type BankRecord, type WebhookKey,
 } from '../supabase/functions/house-budget-bank/logic';
 import { isManualKey, purchaseIdOf } from '../supabase/functions/house-budget-bank/logic';
 import {
   forgetKeys, handle, KEY_CACHE_MAX, Refused, UNKNOWN_KEY_MS, WEBHOOK_MAX_BYTES, type AccountRow, type Deps, type ItemRow, type KeptRow, type Store,
   syncsCharges,
 } from '../supabase/functions/house-budget-bank/serve';
-import { firstTabWeek, tabWeekStart } from '../src/lib/tabs';
 import { cents, seed } from './helpers';
 
 const URL_ = 'https://example.test/functions/v1/house-budget-bank';
@@ -52,14 +50,9 @@ interface World {
   accounts: (AccountRow & { household_id: string })[];
   state: Record<string, { refreshed_at: string | null; last_error: string }>;
   appAccounts: { id: string; household_id: string; balance_cents: number; balance_as_of: string; updated_at: string }[];
-  rules: TabRule[];
-  settled: string[];
   rows: (BankRecord & { updatedAt: string; deleted?: boolean })[];
-  droppedMatches: string[];
   /** Entries that are matched to something. */
   matchedRows: string[];
-  /** The bills each dropped match was limited to. */
-  droppedFor: string[][];
 }
 
 function world(): World {
@@ -69,11 +62,7 @@ function world(): World {
     accounts: [{ id: 'acct-row', household_id: HOME, item_id: 'bank-1', link_account: 'acct-1', label: 'Checking', kind: 'checking', counts: true, last_cents: 50000, last_at: null }],
     state: {},
     appAccounts: [{ id: 'app-1', household_id: HOME, balance_cents: 50000, balance_as_of: '2026-12-08T08:00', updated_at: '2026-12-08T15:00:00.000Z' }],
-    rules: [{ id: 'bill-snacks', categoryId: 'cat-1', words: ['CORNER SHOP'], anchor: FRI, startDate: FRI, tabFrom: FRI }],
-    settled: [],
     rows: [],
-    droppedMatches: [],
-    droppedFor: [],
     matchedRows: [],
   };
 }
@@ -112,8 +101,6 @@ function storeOf(w: World): Store {
     saveBalance: async (hid, id, balance_cents, balance_as_of, updated_at) => {
       Object.assign(w.appAccounts.find((a) => a.household_id === hid && a.id === id)!, { balance_cents, balance_as_of, updated_at });
     },
-    tabRules: async () => w.rules,
-    settledWeeks: async () => w.settled,
     keptRows: async (_hid, ids, since): Promise<KeptRow[]> =>
       w.rows.filter((r) => ids.includes(r.id) || ids.includes(purchaseIdOf(r)) || (!r.deleted && r.batch === PENDING_BATCH && r.date >= since))
         .map((r) => ({
@@ -126,10 +113,8 @@ function storeOf(w: World): Store {
       const row = w.rows.find((r) => r.id === rowId && !r.deleted && isManualKey(r.dedupeKey));
       if (row) Object.assign(row, bank, { updatedAt: stamp });
     },
-    addRows: async (_hid, rows, stamp) => { for (const r of rows) if (!w.rows.some((x) => x.id === r.id)) w.rows.push({ ...r, updatedAt: stamp }); },
     changeRow: async (_hid, id, patch, stamp) => { Object.assign(w.rows.find((r) => r.id === id && !r.deleted)!, patch, { updatedAt: stamp }); },
     removeRow: async (_hid, id, stamp) => { Object.assign(w.rows.find((r) => r.id === id)!, { deleted: true, updatedAt: stamp }); },
-    dropMatch: async (_hid, rowId, _stamp, billIds) => { w.droppedMatches.push(rowId); w.droppedFor.push(billIds); },
   };
 }
 
@@ -198,6 +183,14 @@ const update = (code = 'DEFAULT_UPDATE', item = 'item-abc', type = 'TRANSACTIONS
   JSON.stringify({ webhook_type: type, webhook_code: code, item_id: item, new_transactions: 1 }, null, 2);
 const buy = (id: string, date: string, dollars: number, name: string, extra: Partial<Reported> = {}): Reported =>
   ({ transaction_id: id, account_id: 'acct-1', amount: dollars, date, name, ...extra });
+
+// Simulate entries already imported by a phone before the webhook runs.
+async function imported(w: World, list: Reported[]) {
+  for (const report of list) {
+    const purchase = await toPurchase(HOME, report, 'Checking');
+    w.rows.push({ ...purchaseRecord(purchase!), updatedAt: NOW.toISOString() });
+  }
+}
 
 beforeEach(() => forgetKeys());
 
@@ -351,7 +344,7 @@ describe('a webhook is believed only with the service signature', () => {
 });
 
 describe('what a purchase webhook does', () => {
-  it('keeps only purchases a spending tab counts, marked posted or pending, and writes the balance', async () => {
+  it('writes the balance without importing new merchant rows, even on repeated notifications', async () => {
     const { key, sign } = await signer();
     const t = setup();
     t.b.key = key;
@@ -366,12 +359,7 @@ describe('what a purchase webhook does', () => {
       const raw = update(code);
       expect((await t.hook(raw, await sign(raw))).status).toBe(200);
     }
-    expect(t.w.rows.map((r) => [r.date, r.amountCents, r.description, r.batch, r.categoryId, r.boughtAt])).toEqual([
-      ['2026-12-05', -650, 'CORNER SHOP ####', BANK_BATCH, 'cat-1', undefined],
-      ['2026-12-07', -400, 'CORNER SHOP', PENDING_BATCH, 'cat-1', '2026-12-07T20:15:00.000Z'],
-    ]);
-    expect(t.w.rows.every((r) => r.source === 'import' && r.accountNickname === 'Checking' && r.dedupeKey === `bank:${r.id}`)).toBe(true);
-    expect(JSON.stringify(t.w.rows)).not.toMatch(/t1|t2|acct-1|tok-1|item-abc/);
+    expect(t.w.rows).toEqual([]);
     // the balance comes with the purchases
     expect(t.w.appAccounts[0]).toMatchObject({ balance_cents: 43210, balance_as_of: '2026-12-08T11:00' });
     expect(Date.parse(t.w.appAccounts[0].updated_at)).toBeGreaterThan(Date.parse('2026-12-08T15:00:00.000Z'));
@@ -386,26 +374,26 @@ describe('what a purchase webhook does', () => {
     t.b.key = key;
     const raw = update();
     t.b.transactions = [buy('p1', '2026-12-05', 20, 'CORNER SHOP', { pending: true })];
+    await imported(t.w, t.b.transactions);
     await t.hook(raw, await sign(raw));
     const id = t.w.rows[0].id;
     t.b.transactions = [buy('t9', '2026-12-05', 23.5, 'CORNER SHOP', { pending_transaction_id: 'p1' })];
     await t.hook(raw, await sign(raw));
     expect(t.w.rows).toHaveLength(1);
     expect(t.w.rows[0]).toMatchObject({ id, amountCents: -2350, batch: BANK_BATCH });
-    // the amount changed, so the app places it on its week again
-    expect(t.w.droppedMatches).toEqual([id]);
     // nothing new: nothing is written
     const stamp = t.w.rows[0].updatedAt;
     await t.hook(raw, await sign(raw));
     expect(t.w.rows[0].updatedAt).toBe(stamp);
   });
 
-  it('takes out a pending purchase the bank dropped, leaves a deleted one deleted, and skips a settled week', async () => {
+  it('takes out a pending purchase the bank dropped, and leaves a deleted one deleted', async () => {
     const { key, sign } = await signer();
     const t = setup();
     t.b.key = key;
     const raw = update();
     t.b.transactions = [buy('p1', '2026-12-05', 1, 'CORNER SHOP', { pending: true }), buy('t2', '2026-12-06', 6.5, 'CORNER SHOP')];
+    await imported(t.w, t.b.transactions);
     await t.hook(raw, await sign(raw));
     const [hold, real] = t.w.rows.map((r) => r.id);
     t.b.transactions = [buy('t2', '2026-12-06', 6.5, 'CORNER SHOP')];
@@ -415,13 +403,6 @@ describe('what a purchase webhook does', () => {
     t.w.rows[1].deleted = true;
     await t.hook(raw, await sign(raw));
     expect(t.w.rows.filter((r) => !r.deleted)).toEqual([]);
-    // a week marked paid by hand is not a tab week
-    const s = setup();
-    s.b.key = key;
-    s.w.settled = [weekKey('bill-snacks', FRI)];
-    s.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP')];
-    await s.hook(raw, await sign(raw));
-    expect(s.w.rows).toEqual([]);
   });
 
   it('writes no balance when the household has more than one account in the app', async () => {
@@ -435,27 +416,19 @@ describe('what a purchase webhook does', () => {
   });
 });
 
-describe('the phone and the server make the same entries', () => {
+describe('merchant words on legacy budgets', () => {
   const snacks: Obligation = {
     id: randomId(), name: 'Snacks', kind: 'expense', amountCents: cents(40), amountStatus: 'estimate',
     schedule: { type: 'weekly', date: FRI }, includeInForecast: true, review: 'done', status: 'active',
     startDate: '2026-11-20', notes: '', tabFrom: '2026-12-06', matchWords: ['CORNER SHOP', 'shop'], categoryId: randomId(),
   };
   const power: Obligation = { ...snacks, id: randomId(), name: 'Car power', matchWords: ['VOLT FASTCHARGE'], categoryId: undefined, tabFrom: FRI, startDate: FRI };
-  // a bill as the server reads it: through the same row the app writes
-  const ruleOf = (ob: Obligation): TabRule => {
-    const row = toRow('obligations', ob as never, HOME);
-    return { id: ob.id, categoryId: row.category_id as string | null, words: row.match_words as string[], anchor: row.schedule_date as string, startDate: row.start_date as string, tabFrom: row.tab_from as string };
-  };
-
-  it('for the same purchases: same ids, same rows', async () => {
+  it('imports every entry once on the phone without a tab category or match', async () => {
     const { key, sign } = await signer();
     const t = setup();
     t.b.key = key;
-    t.w.rules = [ruleOf(snacks), ruleOf(power)];
     let app: AppData = [snacks, power].reduce((d, b) => upsert(d, 'obligations', b), seed());
     app = setOccurrenceStatus(app, power.id, FRI, 'paid');
-    t.w.settled = [weekKey(power.id, FRI)];
     t.b.transactions = [
       buy('a', '2026-12-05', 6.5, 'CORNER SHOP 99999 TOWN', { authorized_datetime: '2026-12-05T19:01:02Z' }),
       buy('b', '2026-12-07', 12, 'THE SHOPPE', { pending: true }),
@@ -470,27 +443,11 @@ describe('the phone and the server make the same entries', () => {
     // the server is told, and reads the same list
     const raw = update();
     await t.hook(raw, await sign(raw));
-    const strip = ({ updatedAt: _a, updatedBy: _b, ...rest }: Record<string, unknown>) => rest;
-    const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
-    const fromPhone = phone.data.transactions.map((r) => strip(r as never)).sort(byId as never);
-    const fromServer = t.w.rows.map((r) => strip(r as never)).sort(byId as never);
-    // the server keeps the purchases a tab counts; the phone keeps those the same way, and every other charge too
-    const kept = new Set(fromServer.map((r) => r.id));
-    expect(fromPhone.filter((r) => kept.has(r.id as string))).toEqual(fromServer);
-    expect(fromServer.map((r) => r.description).sort()).toEqual(['CORNER SHOP #### TOWN', 'THE SHOPPE', 'corner shop']);
-    expect(fromPhone).toHaveLength(6);
-    // whoever is second finds nothing to do
-    expect(takePurchases({ ...app, transactions: t.w.rows.map(({ updatedAt: _u, deleted: _d, ...r }) => r) as never }, asked.json.purchases, '2026-12-08'))
-      .toMatchObject({ added: 3, changed: 0, removed: 0 });
-  });
-
-  it('agree on where a tab begins and which week a day is in', () => {
-    for (const ob of [snacks, power, { ...snacks, tabFrom: '2026-11-01' }, { ...snacks, startDate: '2026-12-09', tabFrom: FRI }]) {
-      expect(firstRuleWeek(ruleOf(ob))).toBe(firstTabWeek(ob));
-      for (const day of ['2026-11-27', '2026-12-03', '2026-12-04', '2026-12-10', '2026-12-11']) {
-        expect(ruleWeekStart(ruleOf(ob).anchor, day)).toBe(tabWeekStart(ob, day));
-      }
-    }
+    expect(t.w.rows).toEqual([]);
+    expect(phone.data.transactions).toHaveLength(6);
+    expect(phone.data.transactions.some((r) => r.categoryId === snacks.categoryId)).toBe(false);
+    expect(phone.data.matches).toEqual([]);
+    expect(takePurchases(phone.data, asked.json.purchases)).toMatchObject({ added: 0, changed: 0, removed: 0 });
   });
 });
 
@@ -663,19 +620,21 @@ describe('the list of charges a phone gets', () => {
     expect(t.w.rows).toEqual([]);
   });
 
-  it('keeps a match to a bill when a tab purchase it never placed changes, and drops only tab matches', async () => {
+  it('preserves the existing match when a pending amount changes', async () => {
     const { key, sign } = await signer();
     const t = setup();
     t.b.key = key;
     t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP', { pending: true })];
     let raw = update();
+    await imported(t.w, t.b.transactions);
+    t.w.matchedRows.push(t.w.rows[0].id);
     await t.hook(raw, await sign(raw));
     t.b.transactions = [buy('t9', '2026-12-05', 7.25, 'CORNER SHOP', { pending_transaction_id: 't1' })];
     raw = update();
     await t.hook(raw, await sign(raw));
     expect(t.w.rows).toHaveLength(1);
     expect(t.w.rows[0]).toMatchObject({ amountCents: -725, batch: BANK_BATCH });
-    expect(t.w.droppedFor).toEqual([['bill-snacks']]);
+    expect(t.w.matchedRows).toEqual([t.w.rows[0].id]);
   });
 });
 
@@ -715,6 +674,7 @@ describe('a charge that was typed in by hand before the bank reported it', () =>
     t.b.key = key;
     t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP 123456')];
     let raw = update();
+    await imported(t.w, t.b.transactions);
     await t.hook(raw, await sign(raw));
     const bankId = t.w.rows[0].id;
     // matched (it is on its tab week): typing it in again changes nothing
@@ -838,6 +798,7 @@ describe('an account whose charges are switched off', () => {
     t.b.key = key;
     t.b.transactions = [buy('t1', '2026-12-05', 6.5, 'CORNER SHOP')];
     let raw = update();
+    await imported(t.w, t.b.transactions);
     await t.hook(raw, await sign(raw));
     expect(t.w.rows.filter((r) => !r.deleted)).toHaveLength(1);
     t.w.rows[0].deleted = true;
@@ -853,7 +814,6 @@ describe('a pending purchase on the server', () => {
     const { key, sign } = await signer();
     const t = setup();
     t.b.key = key;
-    t.w.rules = [{ id: 'bill-snacks', categoryId: 'cat-snacks', words: ['CORNER SHOP'], anchor: FRI, startDate: FRI, tabFrom: FRI }];
     const news = async (list: Reported[]) => {
       t.b.transactions = list;
       const raw = update();
@@ -865,19 +825,19 @@ describe('a pending purchase on the server', () => {
 
   it('is kept once, and posts in place when the posted one comes with a new id and no link', async () => {
     const { t, news } = await ready();
+    await imported(t.w, [buy('p1', '2026-12-05', 6.5, 'CORNER SHOP', { pending: true })]);
     await news([buy('p1', '2026-12-05', 6.5, 'CORNER SHOP', { pending: true })]);
     await news([buy('p1', '2026-12-05', 6.5, 'CORNER SHOP', { pending: true })]);
     expect(live(t)).toHaveLength(1);
     const { id } = live(t)[0];
-    expect(live(t)[0]).toMatchObject({ batch: PENDING_BATCH, dedupeKey: `bank:${id}`, categoryId: 'cat-snacks' });
+    expect(live(t)[0]).toMatchObject({ batch: PENDING_BATCH, dedupeKey: `bank:${id}` });
+    expect(live(t)[0].categoryId).toBeUndefined();
     t.w.rows[0].categoryId = 'cat-hand';
     await news([buy('t9', '2026-12-06', 7, 'CORNER SHOP')]);
     expect(t.w.rows).toHaveLength(1);
     expect(t.w.rows[0]).toMatchObject({ id, date: '2026-12-06', amountCents: -700, batch: BANK_BATCH, categoryId: 'cat-hand' });
     expect(t.w.rows[0].dedupeKey).not.toBe(`bank:${id}`);
     expect(t.w.rows[0].dedupeKey.startsWith('bank:')).toBe(true);
-    // its day and amount changed: it is placed on its week again
-    expect(t.w.droppedMatches).toEqual([id]);
     // the next news finds it by its key
     const before = JSON.stringify(t.w.rows);
     await news([buy('t9', '2026-12-06', 7, 'CORNER SHOP')]);
@@ -886,6 +846,7 @@ describe('a pending purchase on the server', () => {
 
   it('a dropped hold is taken out on a good pull, and left alone on an empty or failed one', async () => {
     const { t, news } = await ready();
+    await imported(t.w, [buy('p1', '2026-12-05', 1, 'CORNER SHOP', { pending: true })]);
     await news([buy('p1', '2026-12-05', 1, 'CORNER SHOP', { pending: true })]);
     expect(live(t)).toHaveLength(1);
     // the bank answers with nothing at all

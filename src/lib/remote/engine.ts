@@ -12,8 +12,7 @@
 // Everything here is plain data in, plain data out, so it can be tested
 // without a network.
 
-import { contentKey, sameContent, type Conflict } from '../sync';
-import { describe as describeRecord } from '../sync';
+import { collapseMatches, contentKey, describe as describeRecord, nowInstant, sameContent, type Conflict } from '../sync';
 import {
   COLLECTIONS, SEED_STAMP, SYNC_TABLES,
   type AppData, type Collection, type OutboxEntry, type RemoteState, type SyncTable, type Tombstone,
@@ -287,6 +286,9 @@ export function applyPulled(data: AppData, table: SyncTable, rows: Row[]): AppDa
     const server = fromRow(table, row);
     out = withVersion(putRecord(out, table, row.id, server.record, { at: server.at, by: server.by }), table, row.id, row.server_updated_at);
   }
+  // Wait for the whole batch, including deletes, before choosing a winner.
+  // Queue only the surplus match IDs. The transaction and winner stay intact.
+  if (table === 'matches') out = enqueueChanges(out, collapseMatches(out, nowInstant()));
   return cursor === out.remote.cursors[table] ? out : { ...out, remote: { ...out.remote, cursors: { ...out.remote.cursors, [table]: cursor } } };
 }
 
@@ -327,7 +329,7 @@ export async function pullChanges(io: DataIO, remote: Remote): Promise<number> {
     if (!io.get().remote.householdId) return count;
     const rows = await remote.changedSince(table, io.get().remote.cursors[table]);
     count += rows.length;
-    if (rows.length) io.apply((d) => applyPulled(d, table, rows));
+    if (rows.length || table === 'matches') io.apply((d) => applyPulled(d, table, rows));
   }
   return count;
 }

@@ -126,8 +126,6 @@ export interface BankChange {
   description: string;
   batch: string;
   boughtAt?: string;
-  /** Its day or amount changed: it has to be placed on its week again. */
-  moved: boolean;
   /** Set when the bank gave the posted purchase a new id: the entry takes that purchase's key. */
   dedupeKey?: string;
 }
@@ -144,9 +142,8 @@ export const purchaseIdOf = (row: { id: string; dedupeKey?: string | null }): st
 
 /**
  * What to do with the bank's list of purchases, given what is kept.
- * - A purchase comes in once, and only when "categoryFor" answers for it. The
- *   server answers for purchases a spending tab counts; a phone answers for
- *   every charge and deposit.
+ * - Only the app supplies a category for new entries. The webhook reconciles
+ *   existing rows without importing purchases a file may already contain.
  * - A purchase that was deleted stays deleted.
  * - When the bank changes one (a pending purchase posts, a tip is added), the entry follows.
  * - A pending purchase that posts under a new id (some banks do not say which
@@ -218,7 +215,7 @@ export function planBankRows(
       if (!moved && had.batch === rec.batch && !timed) continue;
       plan.change.push({
         id: had.rowId ?? rec.id, date: rec.date, amountCents: rec.amountCents, description: rec.description, batch: rec.batch,
-        ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}), moved,
+        ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}),
       });
       continue;
     }
@@ -228,7 +225,7 @@ export function planBankRows(
       settled.add(was);
       plan.change.push({
         id: was.rowId ?? was.id, date: rec.date, amountCents: rec.amountCents, description: rec.description, batch: rec.batch,
-        ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}), moved: was.date !== rec.date || was.amountCents !== rec.amountCents, dedupeKey: rec.dedupeKey,
+        ...(rec.boughtAt ? { boughtAt: rec.boughtAt } : {}), dedupeKey: rec.dedupeKey,
       });
       continue;
     }
@@ -237,8 +234,8 @@ export function planBankRows(
       adopt(typed, rec);
       continue;
     }
-    const tab = categoryFor(p);
-    if (tab) plan.add.push(purchaseRecord(p, tab.categoryId));
+    const category = categoryFor(p);
+    if (category) plan.add.push(purchaseRecord(p, category.categoryId));
   }
   // a dropped hold: taken out only when this pull brought something for its account
   const pulled = new Set(feed.rows.map((p) => p.account));

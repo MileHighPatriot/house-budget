@@ -5,7 +5,6 @@ import { isEmpty } from './lib/empty';
 import { heldConflicts } from './lib/remote/engine';
 import { refreshBalances, RETRY_EVENT } from './lib/bank';
 import { takePurchases } from './lib/bankPurchases';
-import { autoLog, autoLogText } from './lib/tabCharges';
 import { isRoutineWait, QUIET_WAIT_MS, statusLine } from './lib/remote/syncer';
 import { deviceStorage } from './lib/storage';
 import { Store } from './lib/store';
@@ -101,15 +100,11 @@ export function App() {
       void refreshBalances(mainAccountId).then(({ wrote, purchases }) => {
         let moved = false;
         if (purchases) {
-          let said = '';
-          // every charge and deposit becomes an entry, and purchases at a spending tab's stores go on the tab
           store.update((d) => {
-            const took = takePurchases(d, purchases, todayNow());
-            moved = took.added + took.changed + took.removed + took.replaced + took.logged.length > 0;
-            said = autoLogText(took.logged);
+            const took = takePurchases(d, purchases);
+            moved = took.added + took.changed + took.removed + took.replaced > 0;
             return moved ? took.data : d;
           });
-          if (said) setToast(said);
         }
         if (wrote || moved) syncNow();
       });
@@ -122,19 +117,6 @@ export function App() {
       window.removeEventListener(RETRY_EVENT, ask);
     };
   }, [signedIn, mainAccountId, syncNow]);
-
-  // a purchase the server saved arrives by sync, not yet on a tab: put it on its week
-  const loose = useMemo(() => (data && signedIn ? autoLog(data, today).logged.length : 0), [data, signedIn, today]);
-  useEffect(() => {
-    if (!loose) return;
-    let said = '';
-    store.update((d) => {
-      const auto = autoLog(d, todayNow());
-      said = autoLogText(auto.logged);
-      return auto.logged.length ? auto.data : d;
-    });
-    if (said) setToast(said);
-  }, [loose]);
 
   const go = useCallback((v: View) => { window.location.hash = `/${v}`; }, []);
   const close = useCallback(() => setSheet(null), []);
